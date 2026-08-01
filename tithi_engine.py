@@ -1,0 +1,257 @@
+import datetime
+from dataclasses import asdict
+
+from panchang_calculator import build_panchang_snapshot
+
+# Paksha-randra windows from notes: avoid early gati of these tithis.
+PAKSHA_RANDRA_BLOCKED_GATI = {
+    4: 8,
+    6: 9,
+    8: 14,
+    9: 25,
+    12: 10,
+    14: 5,
+}
+
+# Mass-shunya tithi rules from user notes.
+# base_tithi is 1..15, paksha None means both paksha.
+MASS_SHUNYA_RULES: dict[str, list[tuple[int, str | None]]] = {
+    "Chaitra": [(8, None), (9, None)],
+    "Vaishakh": [(12, None)],
+    "Jyeshtha": [(13, "Shukla"), (14, "Krishna")],
+    "Ashadha": [(6, "Krishna"), (7, "Shukla")],
+    "Shravan": [(2, None), (3, None)],
+    "Bhadrapada": [(1, None), (2, None)],
+    "Ashwin": [(10, None), (11, None)],
+    "Kartik": [(5, "Krishna"), (14, "Shukla")],
+    "Margashirsha": [(7, None), (8, None)],
+    "Paush": [(4, None), (5, None)],
+    "Magha": [(5, "Krishna"), (6, "Shukla")],
+    "Phalguna": [(3, "Shukla"), (4, "Shukla")],
+}
+
+SHUBH_TITHI_BASE = {2, 3, 5, 7, 10, 11}
+ALWAYS_REJECT_BASE = {4, 8, 9, 14}
+EDUCATION_AVOID_BASE_BOTH = {1, 7, 8, 9, 13, 14, 15}
+
+
+def _normalize_activity(activity: str | None) -> str:
+    if not activity:
+        return "general"
+    return activity.strip().lower()
+
+
+def _tithi_angle_delta(snapshot: dict) -> float:
+    return (float(snapshot["moon_longitude"]) - float(snapshot["sun_longitude"])) % 360.0
+
+
+def _approx_gati_elapsed(snapshot: dict) -> float:
+    # Approximate elapsed gati in current tithi from angular progress in 12-degree segment.
+    delta = _tithi_angle_delta(snapshot)
+    in_tithi_degrees = delta % 12.0
+    return (in_tithi_degrees / 12.0) * 60.0
+
+
+def _sunrise_tithi_for_date(
+    date_value: datetime.date,
+    place: str,
+    latitude: float | None,
+    longitude: float | None,
+    timezone_offset_hours: float | None,
+) -> dict:
+    snapshot = build_panchang_snapshot(
+        datetime.datetime.combine(date_value, datetime.time(12, 0)).isoformat(),
+        place,
+        latitude,
+        longitude,
+        timezone_offset_hours,
+        "sunrise_tithi",
+    )
+    return asdict(snapshot)
+
+
+def evaluate_tithi(
+    datetime_local: str | None,
+    place: str,
+    latitude: float | None,
+    longitude: float | None,
+    timezone_offset_hours: float | None,
+    activity: str | None,
+    mode: str,
+) -> dict:
+    normalized_activity = _normalize_activity(activity)
+
+    base_snapshot = build_panchang_snapshot(
+        datetime_local,
+        place,
+        latitude,
+        longitude,
+        timezone_offset_hours,
+        mode,
+    )
+    snapshot = asdict(base_snapshot)
+
+    reasons: list[dict] = []
+    warnings: list[dict] = []
+    supporting_signals: list[dict] = []
+
+    tithi_1_30 = int(snapshot["tithi_1_30"])
+    base_tithi = int(snapshot["tithi_in_paksha_1_15"])
+    paksha = str(snapshot["paksha"])
+    month = str(snapshot["hindu_solar_month"])
+
+    # Rule 1: Commonly rejected tithis for auspicious starts.
+    if base_tithi in ALWAYS_REJECT_BASE or tithi_1_30 == 30:
+        reasons.append(
+            {
+                "rule_id": "TITHI_CORE_REJECT",
+                "severity": "hard_reject",
+                "message": "Chaturthi, Ashtami, Navami, Chaturdashi and Amavasya are rejected for shubh start work.",
+                "context": {"base_tithi": base_tithi, "tithi_1_30": tithi_1_30},
+            }
+        )
+
+    # Rule 2: Mass-shunya tithi by month.
+    for rule_base, rule_paksha in MASS_SHUNYA_RULES.get(month, []):
+        if base_tithi == rule_base and (rule_paksha is None or rule_paksha == paksha):
+            reasons.append(
+                {
+                    "rule_id": "MASS_SHUNYA_TITHI",
+                    "severity": "hard_reject",
+                    "message": "This month+tithi combination is mass-shunya and avoided for muhurat.",
+                    "context": {"month": month, "base_tithi": base_tithi, "paksha": paksha, "rule_paksha": rule_paksha},
+                }
+            )
+            break
+
+    # Rule 3: Parva tithi and Sankranti restrictions.
+    if paksha == "Krishna" and base_tithi in {8, 14, 15}:
+        reasons.append(
+            {
+                "rule_id": "PARVA_TITHI",
+                "severity": "hard_reject",
+                "message": "Krishna paksha Ashtami/Chaturdashi/Amavasya are Parva tithis and avoided for shubh work.",
+                "context": {"base_tithi": base_tithi, "paksha": paksha},
+            }
+        )
+    if bool(snapshot["sankranti_day"]):
+        reasons.append(
+            {
+                "rule_id": "SANKRANTI_AVOID",
+                "severity": "hard_reject",
+                "message": "Sankranti day is avoided for shubh muhurat.",
+                "context": {"sankranti_day": True},
+            }
+        )
+
+    # Rule 4: Paksha-randra early-gati rejection.
+    blocked_gati = PAKSHA_RANDRA_BLOCKED_GATI.get(base_tithi)
+    if blocked_gati is not None:
+        gati_elapsed = _approx_gati_elapsed(snapshot)
+        if gati_elapsed < blocked_gati:
+            reasons.append(
+                {
+                    "rule_id": "PAKSHA_RANDRA",
+                    "severity": "hard_reject",
+                    "message": "Early portion of this tithi is blocked by paksha-randra rule.",
+                    "context": {
+                        "base_tithi": base_tithi,
+                        "blocked_gati": blocked_gati,
+                        "gati_elapsed_approx": round(gati_elapsed, 2),
+                    },
+                }
+            )
+        else:
+            warnings.append(
+                {
+                    "rule_id": "PAKSHA_RANDRA_PASSED",
+                    "severity": "warning",
+                    "message": "Paksha-randra blocked segment appears already passed (approx check).",
+                    "context": {
+                        "base_tithi": base_tithi,
+                        "blocked_gati": blocked_gati,
+                        "gati_elapsed_approx": round(gati_elapsed, 2),
+                    },
+                }
+            )
+
+    # Rule 5: Vriddhi and Kshaya (Shaya) from sunrise-to-sunrise progression.
+    local_source = datetime.datetime.fromisoformat(snapshot["source_datetime_used"])
+    today = local_source.date()
+    sunrise_today = _sunrise_tithi_for_date(today, place, latitude, longitude, timezone_offset_hours)
+    sunrise_tomorrow = _sunrise_tithi_for_date(today + datetime.timedelta(days=1), place, latitude, longitude, timezone_offset_hours)
+
+    diff = (int(sunrise_tomorrow["tithi_1_30"]) - int(sunrise_today["tithi_1_30"])) % 30
+    if diff == 0:
+        reasons.append(
+            {
+                "rule_id": "VRIDDHI_TITHI",
+                "severity": "hard_reject",
+                "message": "Vriddhi tithi detected (same tithi at consecutive sunrises), avoided for shubh muhurat.",
+                "context": {
+                    "sunrise_today_tithi": sunrise_today["tithi_1_30"],
+                    "sunrise_tomorrow_tithi": sunrise_tomorrow["tithi_1_30"],
+                },
+            }
+        )
+    elif diff > 1:
+        reasons.append(
+            {
+                "rule_id": "SHAYA_TITHI",
+                "severity": "hard_reject",
+                "message": "Kshaya/Shaya pattern detected (tithi jump across sunrises), avoid for shubh muhurat.",
+                "context": {
+                    "sunrise_today_tithi": sunrise_today["tithi_1_30"],
+                    "sunrise_tomorrow_tithi": sunrise_tomorrow["tithi_1_30"],
+                    "jump": diff,
+                },
+            }
+        )
+
+    # Rule 6: Education-specific Galagraha constraints.
+    if normalized_activity in {"education", "study", "learning", "upanayan", "sanskar"}:
+        education_reject = (base_tithi in EDUCATION_AVOID_BASE_BOTH) or (paksha == "Krishna" and base_tithi == 4) or (tithi_1_30 == 30)
+        if education_reject:
+            reasons.append(
+                {
+                    "rule_id": "GALAGRAHA_EDUCATION",
+                    "severity": "hard_reject",
+                    "message": "Galagraha restriction triggered for education/sanskar activity.",
+                    "context": {"base_tithi": base_tithi, "paksha": paksha, "tithi_1_30": tithi_1_30},
+                }
+            )
+
+    # Positive support signal.
+    if base_tithi in SHUBH_TITHI_BASE or (paksha == "Shukla" and base_tithi in {13, 15}) or (paksha == "Krishna" and base_tithi in {1, 10}):
+        supporting_signals.append(
+            {
+                "rule_id": "SHUBH_TITHI_SIGNAL",
+                "message": "Tithi is listed in favorable groups for many starts.",
+                "context": {"base_tithi": base_tithi, "paksha": paksha},
+            }
+        )
+
+    verdict = "allow"
+    if reasons:
+        verdict = "reject"
+    elif warnings:
+        verdict = "caution"
+
+    score = 100 - (len(reasons) * 30) - (len(warnings) * 8) + (len(supporting_signals) * 4)
+    score = max(0, min(100, score))
+
+    return {
+        "version": "1.0.0",
+        "tool_name": "muhurat_tithi_evaluate",
+        "activity": normalized_activity,
+        "verdict": verdict,
+        "score": score,
+        "reasons": reasons,
+        "warnings": warnings,
+        "supporting_signals": supporting_signals,
+        "panchang": snapshot,
+        "notes": [
+            "rejection-first logic applied",
+            "paksha-randra elapsed gati uses angular approximation",
+        ],
+    }

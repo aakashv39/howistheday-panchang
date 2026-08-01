@@ -1,0 +1,157 @@
+import datetime
+from typing import Optional
+
+import findyourrdaymethod1 as f1
+
+# Navtara Chakra: 9 tara positions and their nature/result
+NAVTARA = [
+    {
+        "position": 1,
+        "name": "Janma Tara",
+        "hindi": "जन्म तारा",
+        "nature": "Medium / Mixed (Physical Health)",
+        "result": "Average day — focus on physical health. Neither strongly good nor bad.",
+    },
+    {
+        "position": 2,
+        "name": "Sampat Tara",
+        "hindi": "सम्पत तारा",
+        "nature": "Very Auspicious (Wealth, Prosperity, Success)",
+        "result": "Excellent day for financial matters, new ventures, and achieving goals. Prosperity and success favored.",
+    },
+    {
+        "position": 3,
+        "name": "Vipat Tara",
+        "hindi": "विपत तारा",
+        "nature": "Inauspicious (Obstacles, Loss, Accidents)",
+        "result": "Beware of obstacles, unexpected losses, and accidents. Avoid risky activities.",
+    },
+    {
+        "position": 4,
+        "name": "Kshema Tara",
+        "hindi": "क्षेम तारा",
+        "nature": "Very Auspicious (Happiness, Peace, Safety)",
+        "result": "Very favorable for peace of mind, family harmony, safety and comfort. Enjoy the day.",
+    },
+    {
+        "position": 5,
+        "name": "Pratyari Tara",
+        "hindi": "प्रत्यरि तारा",
+        "nature": "Inauspicious (Enmity, Disputes, Failure)",
+        "result": "Risk of conflicts, disputes, and setbacks. Avoid confrontations and important decisions.",
+    },
+    {
+        "position": 6,
+        "name": "Sadhak Tara",
+        "hindi": "साधक तारा",
+        "nature": "Very Auspicious (Achievement, Success in Tasks)",
+        "result": "Great day for accomplishing tasks, spiritual practice, and career advancement. Success in efforts.",
+    },
+    {
+        "position": 7,
+        "name": "Vadha / Naidhana Tara",
+        "hindi": "वध / नैधन तारा",
+        "nature": "Very Inauspicious (Death-like suffering, Heavy Crisis)",
+        "result": "Extremely unfavorable. Avoid all major decisions, travel, and risky activities today.",
+    },
+    {
+        "position": 8,
+        "name": "Mitra Tara",
+        "hindi": "मित्र तारा",
+        "nature": "Auspicious (Cooperation, Pleasant Relations)",
+        "result": "Good for social interactions, partnerships, and building relationships. Support from friends.",
+    },
+    {
+        "position": 9,
+        "name": "Ati Mitra Tara",
+        "hindi": "अति मित्र तारा",
+        "nature": "Very Auspicious (Best Benefits, Deep Closeness)",
+        "result": "Outstanding day — maximum gains, deep bonds, and all-round success. Highly favorable.",
+    },
+]
+
+
+def navtara_position(birth_nak: str, current_nak: str) -> int:
+    """Return the Navtara position (1-9) of current_nak relative to birth_nak.
+
+    The 27 nakshatras are divided into 3 cycles of 9.  The position is the
+    count from birth nakshatra to current nakshatra (inclusive, circular),
+    reduced to 1-9.
+    """
+    count = f1.nakshatra_count(birth_nak, current_nak)  # 1-27
+    position = ((count - 1) % 9) + 1  # map to 1-9
+    return position
+
+
+def calculate_prediction_method3(
+    birth_date: object,
+    birth_nakshatra: str,
+    place: str,
+    today_date: object,
+    use_birth_nak: str,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+) -> str:
+    """Method 3 — Navtara Chakra prediction.
+
+    Determines the Navtara (nine-star) position of today's moon nakshatra
+    relative to the birth nakshatra and returns the corresponding nature
+    and daily prediction.
+    """
+    birth_dt = f1._to_datetime(birth_date)
+    today_dt = f1._to_datetime(today_date) or datetime.datetime.now()
+
+    if longitude is None:
+        longitude = 0.0
+
+    # Resolve birth nakshatra
+    if use_birth_nak == "No":
+        if birth_dt is None:
+            return "Method 3 (Navtara Chakra): Please provide a valid Date of Birth when DOB mode is selected."
+        birth_nak = f1.birth_nakshatra_from_dob(birth_dt.date(), longitude)
+        birth_source = f"Calculated from DOB ({birth_dt.date()}) → {birth_nak}"
+    else:
+        birth_nak = birth_nakshatra
+        birth_source = f"Provided birth nakshatra: {birth_nak}"
+
+    # Current moon nakshatra
+    current_moon = f1.current_moon_nakshatra(today_dt, longitude)
+
+    # Current tithi (for context)
+    tithi_choice = f1.current_tithi(today_dt, longitude)
+
+    # Navtara position (1-9)
+    position = navtara_position(birth_nak, current_moon)
+    tara = NAVTARA[position - 1]
+
+    # Nakshatra count (1-27, for which cycle info)
+    count = f1.nakshatra_count(birth_nak, current_moon)
+    cycle = ((count - 1) // 9) + 1  # 1, 2, or 3
+
+    return (
+        f"Method: Method 3 (Navtara Chakra)\n"
+        f"Birth Nakshatra: {birth_source}\n"
+        f"Current Place: {place}\n"
+        f"Today's Moon Nakshatra: {current_moon}\n"
+        f"Today's Tithi: {tithi_choice}\n"
+        f"\n"
+        f"Navtara Analysis:\n"
+        f"  Count from birth NK to moon NK: {count} (Cycle {cycle} of 3)\n"
+        f"  Navtara Position: {position} / 9\n"
+        f"  Tara Name: {tara['name']} ({tara['hindi']})\n"
+        f"  Nature: {tara['nature']}\n"
+        f"\n"
+        f"Prediction: {tara['result']}"
+    )
+
+
+if __name__ == "__main__":
+    print(calculate_prediction_method3(
+        birth_date=datetime.datetime(1990, 1, 1),
+        birth_nakshatra="Swati",
+        place="Mumbai",
+        today_date=datetime.datetime(2026, 7, 29, 12, 0),
+        use_birth_nak="No",
+        latitude=19.076,
+        longitude=72.877,
+    ))
