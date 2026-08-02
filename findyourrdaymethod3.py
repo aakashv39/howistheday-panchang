@@ -3,6 +3,101 @@ from typing import Optional
 
 import findyourrdaymethod1 as f1
 
+NAKSHATRA_STAR_LORD = {
+    "Ashwini": {"stars": 3, "lord": "Ashwini Kumar"},
+    "Bharani": {"stars": 3, "lord": "Yam"},
+    "Krittika": {"stars": 6, "lord": "Agni"},
+    "Rohini": {"stars": 5, "lord": "Brahma"},
+    "Mrigashira": {"stars": 3, "lord": "Moon"},
+    "Ardra": {"stars": 1, "lord": "Rudra"},
+    "Punarvasu": {"stars": 4, "lord": "Devi Aditi (mother of all gods)"},
+    "Pushya": {"stars": 3, "lord": "Guru"},
+    "Ashlesha": {"stars": 5, "lord": "Servant"},
+    "Magha": {"stars": 5, "lord": "Pitr"},
+    "Purva Phalguni": {"stars": 2, "lord": "Bhaga (Surya)"},
+    "Uttara Phalguni": {"stars": 2, "lord": "Aryama (Surya)"},
+    "Hasta": {"stars": 5, "lord": "Sun"},
+    "Chitra": {"stars": 1, "lord": "Vishwakarma (creation god)"},
+    "Swati": {"stars": 1, "lord": "Vayu"},
+    "Vishakha": {"stars": 4, "lord": "Inder (Agni)"},
+    "Anuradha": {"stars": 4, "lord": "Mitra (Surya)"},
+    "Jyeshtha": {"stars": 3, "lord": "Inder"},
+    "Mula": {"stars": 11, "lord": "Rakshas"},
+    "Purva Ashadha": {"stars": 2, "lord": "Jal"},
+    "Uttara Ashadha": {"stars": 2, "lord": "Vishwa Dev"},
+    "Abhijit": {"stars": 3, "lord": "Brahma"},
+    "Shravana": {"stars": 3, "lord": "Vishnu"},
+    "Dhanishta": {"stars": 4, "lord": "Vasu Dev"},
+    "Shatabhisha": {"stars": 100, "lord": "Varun Dev"},
+    "Purva Bhadrapada": {"stars": 2, "lord": "Ajaycharan"},
+    "Uttara Bhadrapada": {"stars": 2, "lord": "Ahir Budhanya"},
+    "Revati": {"stars": 32, "lord": "Pusha"},
+}
+
+# Accept common transliteration/spelling variants while mapping to canonical names.
+NAKSHATRA_ALIASES = {
+    "ashwini": "Ashwini",
+    "bharani": "Bharani",
+    "bharni": "Bharani",
+    "kritika": "Krittika",
+    "krittika": "Krittika",
+    "rohini": "Rohini",
+    "mrigshira": "Mrigashira",
+    "mrigashira": "Mrigashira",
+    "adra": "Ardra",
+    "ardra": "Ardra",
+    "punarvasu": "Punarvasu",
+    "pushya": "Pushya",
+    "ashlesha": "Ashlesha",
+    "maga": "Magha",
+    "magha": "Magha",
+    "purva falguni": "Purva Phalguni",
+    "purva phalguni": "Purva Phalguni",
+    "utra falguni": "Uttara Phalguni",
+    "uttara phalguni": "Uttara Phalguni",
+    "hasta": "Hasta",
+    "chitra": "Chitra",
+    "swati": "Swati",
+    "vishaka": "Vishakha",
+    "vishakha": "Vishakha",
+    "anurada": "Anuradha",
+    "anuradha": "Anuradha",
+    "jeyshta": "Jyeshtha",
+    "jyeshtha": "Jyeshtha",
+    "mula": "Mula",
+    "purva ashahada": "Purva Ashadha",
+    "purva ashadha": "Purva Ashadha",
+    "utraashahad": "Uttara Ashadha",
+    "uttara ashadha": "Uttara Ashadha",
+    "abhijit": "Abhijit",
+    "sharavn": "Shravana",
+    "shravana": "Shravana",
+    "dhaistha": "Dhanishta",
+    "dhanishta": "Dhanishta",
+    "shatbisha": "Shatabhisha",
+    "shatabhisha": "Shatabhisha",
+    "puarva badrapad": "Purva Bhadrapada",
+    "purva bhadrapada": "Purva Bhadrapada",
+    "utra badrapadh": "Uttara Bhadrapada",
+    "uttara bhadrapada": "Uttara Bhadrapada",
+    "revati": "Revati",
+}
+
+
+def normalize_nakshatra_name(name: str) -> str:
+    if not isinstance(name, str):
+        return name
+    key = " ".join(name.strip().lower().split())
+    return NAKSHATRA_ALIASES.get(key, name.strip())
+
+
+def format_nakshatra_star_lord(name: str) -> str:
+    canonical = normalize_nakshatra_name(name)
+    details = NAKSHATRA_STAR_LORD.get(canonical)
+    if not details:
+        return "Unknown"
+    return f"{details['stars']} stars, Lord: {details['lord']}"
+
 # Navtara Chakra: 9 tara positions and their nature/result
 NAVTARA = [
     {
@@ -111,11 +206,23 @@ def calculate_prediction_method3(
         birth_nak = f1.birth_nakshatra_from_dob(birth_dt.date(), longitude)
         birth_source = f"Calculated from DOB ({birth_dt.date()}) → {birth_nak}"
     else:
-        birth_nak = birth_nakshatra
+        birth_nak = normalize_nakshatra_name(birth_nakshatra)
         birth_source = f"Provided birth nakshatra: {birth_nak}"
 
+    if birth_nak not in f1.NAKSHATRAS:
+        if birth_nak == "Abhijit":
+            return (
+                "Method 3 (Navtara Chakra): Abhijit is included in metadata but "
+                "not in the 27-nakshatra Navtara cycle used by this method. "
+                "Please choose one of the standard 27 nakshatras."
+            )
+        return (
+            f"Method 3 (Navtara Chakra): Unsupported birth nakshatra '{birth_nak}'. "
+            "Please use a standard 27-nakshatra name."
+        )
+
     # Current moon nakshatra
-    current_moon = f1.current_moon_nakshatra(today_dt, longitude)
+    current_moon = normalize_nakshatra_name(f1.current_moon_nakshatra(today_dt, longitude))
 
     # Current tithi (for context)
     tithi_choice = f1.current_tithi(today_dt, longitude)
@@ -131,8 +238,10 @@ def calculate_prediction_method3(
     return (
         f"Method: Method 3 (Navtara Chakra)\n"
         f"Birth Nakshatra: {birth_source}\n"
+        f"Birth Nakshatra Details: {format_nakshatra_star_lord(birth_nak)}\n"
         f"Current Place: {place}\n"
         f"Today's Moon Nakshatra: {current_moon}\n"
+        f"Today's Moon Nakshatra Details: {format_nakshatra_star_lord(current_moon)}\n"
         f"Today's Tithi: {tithi_choice}\n"
         f"\n"
         f"Navtara Analysis:\n"

@@ -213,6 +213,20 @@ def run_vara_evaluate(place, lat, lon, datetime_local, timezone_offset_hours, ac
     return call_api("/api/muhurat/vara-evaluate", payload)
 
 
+def run_yoga_evaluate(place, lat, lon, datetime_local, timezone_offset_hours, activity, mode, use_now):
+    dt = datetime.now().isoformat() if use_now else datetime_local
+    payload = {
+        "datetime_local": dt,
+        "place": place or "",
+        "latitude": lat,
+        "longitude": lon,
+        "timezone_offset_hours": timezone_offset_hours,
+        "activity": activity or "general",
+        "mode": mode,
+    }
+    return call_api("/api/muhurat/yoga-evaluate", payload)
+
+
 def run_activity_evaluate(place, lat, lon, datetime_local, timezone_offset_hours, activity, mode, strict_mode, use_now):
     dt = datetime.now().isoformat() if use_now else datetime_local
     payload = {
@@ -592,6 +606,56 @@ def build_ui():
                     run_vara_evaluate,
                     inputs=[place7, lat7, lon7, datetime7, tz7, activity7, mode7, use_now7],
                     outputs=[output7],
+                )
+
+            with gr.TabItem("Yoga Evaluate"):
+                gr.Markdown("### Evaluate yoga guidance for muhurat")
+
+                with gr.Row():
+                    place9 = gr.Textbox(label="Place", scale=3, placeholder="e.g. Mumbai, India")
+                    lookup_btn9 = gr.Button("📍 Lookup", variant="secondary", scale=1)
+
+                geo_status9 = gr.Textbox(label="Geocoding Status", interactive=False, lines=1)
+
+                with gr.Row():
+                    lat9 = gr.Number(value=19.0760, label="Latitude")
+                    lon9 = gr.Number(value=72.8777, label="Longitude")
+
+                with gr.Row():
+                    datetime9 = gr.Textbox(value=datetime.now().isoformat(), label="Local Date/Time", scale=4)
+                    now_btn9 = gr.Button("🕐 Now", variant="secondary", scale=1)
+
+                with gr.Row():
+                    tz9 = gr.Number(value=5.5, label="Timezone Offset Hours (optional)")
+                    activity9 = gr.Textbox(value="general", label="Activity")
+
+                mode9 = gr.Radio(
+                    choices=["sunrise_tithi", "exact_time"],
+                    value="sunrise_tithi",
+                    label="Evaluation Mode",
+                )
+                use_now9 = gr.Checkbox(value=True, label="⏰ Always use current time when running")
+                run9 = gr.Button("Run Yoga Evaluate", variant="primary")
+                output9 = gr.Textbox(label="Response", lines=24)
+
+                lookup_btn9.click(
+                    lookup_current_place,
+                    inputs=[place9],
+                    outputs=[lat9, lon9, geo_status9],
+                )
+
+                place9.submit(
+                    lookup_current_place,
+                    inputs=[place9],
+                    outputs=[lat9, lon9, geo_status9],
+                )
+
+                now_btn9.click(get_now, outputs=[datetime9])
+
+                run9.click(
+                    run_yoga_evaluate,
+                    inputs=[place9, lat9, lon9, datetime9, tz9, activity9, mode9, use_now9],
+                    outputs=[output9],
                 )
 
             with gr.TabItem("Final Activity Verdict"):

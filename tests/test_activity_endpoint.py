@@ -25,3 +25,4 @@ def test_activity_evaluate_endpoint_returns_final_verdict():
     assert "verdict" in body
     assert "score" in body
     assert "factor_results" in body
+    assert body["factor_results"]["yoga"]["status"] == "implemented"

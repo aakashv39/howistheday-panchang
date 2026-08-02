@@ -13,6 +13,7 @@ from nakshatra_engine import evaluate_nakshatra
 from panchang_calculator import build_panchang_snapshot
 from tithi_engine import evaluate_tithi
 from vara_engine import evaluate_vara
+from yoga_engine import evaluate_yoga
 
 app = FastAPI()
 
@@ -68,6 +69,16 @@ class VaraEvaluateRequest(BaseModel):
 
 
 class NakshatraEvaluateRequest(BaseModel):
+    datetime_local: datetime.datetime | None = None
+    place: str = "Mumbai"
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
+    activity: str = "general"
+    mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
+
+
+class YogaEvaluateRequest(BaseModel):
     datetime_local: datetime.datetime | None = None
     place: str = "Mumbai"
     latitude: float | None = None
@@ -153,6 +164,19 @@ def tithi_evaluate_api(request: TithiEvaluateRequest) -> dict:
 @app.post("/api/muhurat/nakshatra-evaluate")
 def nakshatra_evaluate_api(request: NakshatraEvaluateRequest) -> dict:
     return evaluate_nakshatra(
+        request.datetime_local.isoformat() if request.datetime_local else None,
+        request.place,
+        request.latitude,
+        request.longitude,
+        request.timezone_offset_hours,
+        request.activity,
+        request.mode,
+    )
+
+
+@app.post("/api/muhurat/yoga-evaluate")
+def yoga_evaluate_api(request: YogaEvaluateRequest) -> dict:
+    return evaluate_yoga(
         request.datetime_local.isoformat() if request.datetime_local else None,
         request.place,
         request.latitude,

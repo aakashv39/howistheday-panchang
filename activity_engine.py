@@ -4,6 +4,7 @@ from nakshatra_engine import evaluate_nakshatra
 from panchang_calculator import build_panchang_snapshot
 from tithi_engine import evaluate_tithi
 from vara_engine import evaluate_vara
+from yoga_engine import evaluate_yoga
 
 
 def evaluate_activity(
@@ -59,6 +60,16 @@ def evaluate_activity(
         mode,
     )
 
+    yoga_result = evaluate_yoga(
+        datetime_local,
+        place,
+        latitude,
+        longitude,
+        timezone_offset_hours,
+        normalized_activity,
+        mode,
+    )
+
     factor_results = {
         "tithi": {
             "status": "implemented",
@@ -73,9 +84,8 @@ def evaluate_activity(
             "result": vara_result,
         },
         "yoga": {
-            "status": "pending",
-            "result": None,
-            "message": "yoga rule engine will be plugged into this contract",
+            "status": "implemented",
+            "result": yoga_result,
         },
         "karana": {
             "status": "pending",
@@ -84,9 +94,24 @@ def evaluate_activity(
         },
     }
 
-    all_reasons = tithi_result.get("reasons", []) + nakshatra_result.get("reasons", []) + vara_result.get("reasons", [])
-    all_warnings = tithi_result.get("warnings", []) + nakshatra_result.get("warnings", []) + vara_result.get("warnings", [])
-    all_supporting = tithi_result.get("supporting_signals", []) + nakshatra_result.get("supporting_signals", []) + vara_result.get("supporting_signals", [])
+    all_reasons = (
+        tithi_result.get("reasons", [])
+        + nakshatra_result.get("reasons", [])
+        + vara_result.get("reasons", [])
+        + yoga_result.get("reasons", [])
+    )
+    all_warnings = (
+        tithi_result.get("warnings", [])
+        + nakshatra_result.get("warnings", [])
+        + vara_result.get("warnings", [])
+        + yoga_result.get("warnings", [])
+    )
+    all_supporting = (
+        tithi_result.get("supporting_signals", [])
+        + nakshatra_result.get("supporting_signals", [])
+        + vara_result.get("supporting_signals", [])
+        + yoga_result.get("supporting_signals", [])
+    )
 
     reason_ids = [r["rule_id"] for r in all_reasons]
     verdict = "allow"
@@ -95,13 +120,19 @@ def evaluate_activity(
     elif all_warnings:
         verdict = "caution"
 
-    score = int(round((int(tithi_result.get("score", 0)) * 0.7) + (int(vara_result.get("score", 0)) * 0.3)))
+    implemented_scores = [
+        int(tithi_result.get("score", 0)),
+        int(nakshatra_result.get("score", 0)),
+        int(vara_result.get("score", 0)),
+        int(yoga_result.get("score", 0)),
+    ]
+    score = int(round(sum(implemented_scores) / len(implemented_scores)))
 
-    if strict_mode and verdict == "allow" and (factor_results["nakshatra"]["status"] != "implemented" or factor_results["yoga"]["status"] != "implemented" or factor_results["karana"]["status"] != "implemented"):
+    if strict_mode and verdict == "allow" and factor_results["karana"]["status"] != "implemented":
         verdict = "caution"
 
     explanation = {
-        "summary": "activity evaluation currently uses tithi, nakshatra, and vara engines; yoga and karana are still pending integration",
+        "summary": "activity evaluation currently uses tithi, nakshatra, vara, and yoga engines; karana is pending integration",
         "hard_reject_count": len(all_reasons),
         "warning_count": len(all_warnings),
         "supporting_signal_count": len(all_supporting),
