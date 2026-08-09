@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime
 import time
 import urllib.request
@@ -10,7 +11,7 @@ import requests
 
 import findyourrdaymethod1 as f1
 
-API_BASE = "http://127.0.0.1:7860"
+API_BASE = os.environ.get("API_BASE", "http://127.0.0.1:7860")
 
 _GEOCODE_CACHE: dict[str, tuple[float, float]] = {}
 _LAST_GEOCODE_TS = 0.0
@@ -788,4 +789,6 @@ def build_ui():
 
 if __name__ == "__main__":
     app = build_ui()
-    app.launch(server_name="127.0.0.1", server_port=7861, share=False)
+    port = int(os.environ.get("PORT", 7861))
+    host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
+    app.launch(server_name=host, server_port=port, share=False)
