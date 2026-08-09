@@ -117,8 +117,11 @@ KARANA_RULES: dict[int, dict] = {
     },
 }
 
-_MAJOR_AUSPICIOUS_KEYWORDS = {"marriage", "vivah", "wedding", "griha pravesh", "housewarming"}
-_COMMERCE_KEYWORDS = {"business", "trade", "commerce", "shop", "purchase", "sale", "expansion"}
+_MAJOR_AUSPICIOUS_KEYWORDS = {
+    "marriage", "vivah", "wedding", "griha pravesh", "housewarming",
+    "namkaran", "naming ceremony", "upanayana", "thread ceremony",
+}
+_COMMERCE_KEYWORDS = {"business", "trade", "commerce", "shop", "purchase", "sale", "expansion", "vehicle", "property"}
 _AGRICULTURE_KEYWORDS = {"agriculture", "farming", "plant", "sow", "construction", "foundation"}
 
 

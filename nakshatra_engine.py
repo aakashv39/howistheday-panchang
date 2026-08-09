@@ -1,6 +1,7 @@
 from dataclasses import asdict
 
 import findyourrdaymethod1 as f1
+import findyourrdaymethod3 as f3
 from panchang_calculator import build_panchang_snapshot
 
 TITHI_NINDIT_NAKSHATRA: dict[int, set[str]] = {
@@ -72,12 +73,14 @@ NAKSHATRA_VISH_GHATI_DHRUVANK_HOURS: dict[str, float] = {
 VISH_GHATI_WINDOW_GATI = 4.0
 _HOURS_TO_GATI_SCALE = 2.5  # 60 gati == 24 hours
 
-# Navtara Bal bad-day counts (1-27) from the birth nakshatra: the birth
-# nakshatra itself (count 1) plus counts 3, 7, 12, 14, 16, 21, 23, 25.
-# This is a distinct muhurat check from findyourrdaymethod3.py's Navtara Chakra
-# numerology feature, which answers a different question (personal daily
-# prediction) using different math.
-NAVTARA_BAL_BAD_COUNTS = {1, 3, 7, 12, 14, 16, 21, 23, 25}
+# Tara Bala reuses findyourrdaymethod3.py's Navtara Chakra (9-Tara) system
+# directly: positions 3/5/7 (Vipat/Pratyari/Vadha - inauspicious/very
+# inauspicious) are the same "bad day" counts the source doc lists
+# (3,12,21 / 5,14,23 / 7,16,25 - each group is one Tara position repeating
+# every 9 counts), and position 1 (Janma - the birth nakshatra itself) is
+# separately always avoided per the doc's "avoid birth nakshatra" rule.
+_TARA_UNFAVOURABLE_POSITIONS = {3, 5, 7}
+_TARA_JANMA_POSITION = 1
 
 # Hindu solar month -> forbidden moon rashi (Kharab Rashi) from source guidance.
 KHARAB_RASHI_BY_MONTH: dict[str, str] = {
@@ -238,31 +241,36 @@ def _nakshatra_gati_elapsed(snapshot: dict) -> float:
     return (in_nakshatra_degrees / nakshatra_span) * 60.0
 
 
-def evaluate_navtara_bal(birth_nakshatra: str | None, current_nakshatra_name: str) -> dict | None:
+def evaluate_tara_bala(birth_nakshatra: str | None, current_nakshatra_name: str) -> dict | None:
     """Birth-nakshatra-relative good/bad day check, the doc's "golden rule".
+
+    Reuses findyourrdaymethod3.py's Navtara Chakra (9-Tara) system directly
+    rather than a separately-derived bad-count list, so the Tara name/nature
+    shown here always matches the Navtara Chakra numerology feature.
 
     Returns None when birth_nakshatra is not supplied or not recognized, so
     callers can treat this as an optional factor rather than a required one.
     """
-    normalized_birth = (birth_nakshatra or "").strip()
+    normalized_birth = f3.normalize_nakshatra_name((birth_nakshatra or "").strip())
     if normalized_birth not in f1.NAKSHATRAS:
         return None
 
-    birth_idx = f1.NAKSHATRAS.index(normalized_birth) + 1
-    current_idx = f1.NAKSHATRAS.index(current_nakshatra_name) + 1
-    navtara_count_1_27 = ((current_idx - birth_idx) % 27) + 1
+    position = f3.navtara_position(normalized_birth, current_nakshatra_name)
+    tara = f3.NAVTARA[position - 1]
+    unfavourable = position in _TARA_UNFAVOURABLE_POSITIONS or position == _TARA_JANMA_POSITION
 
     reasons: list[dict] = []
-    if navtara_count_1_27 in NAVTARA_BAL_BAD_COUNTS:
+    if unfavourable:
         reasons.append(
             {
-                "rule_id": "NAVTARA_BAL_BAD_DAY",
+                "rule_id": "TARA_BALA_UNFAVOURABLE",
                 "severity": "hard_reject",
-                "message": "Current nakshatra falls on a Navtara Bal bad-day count from the birth nakshatra.",
+                "message": f"Tara Bala is unfavourable: {tara['name']} ({tara['nature']}).",
                 "context": {
                     "birth_nakshatra": normalized_birth,
                     "current_nakshatra": current_nakshatra_name,
-                    "navtara_count_1_27": navtara_count_1_27,
+                    "navtara_position": position,
+                    "tara_name": tara["name"],
                 },
             }
         )
@@ -270,11 +278,14 @@ def evaluate_navtara_bal(birth_nakshatra: str | None, current_nakshatra_name: st
     return {
         "reasons": reasons,
         "warnings": [],
-        "navtara_bal": {
+        "tara_bala": {
             "birth_nakshatra": normalized_birth,
             "current_nakshatra": current_nakshatra_name,
-            "navtara_count_1_27": navtara_count_1_27,
-            "bad_day": navtara_count_1_27 in NAVTARA_BAL_BAD_COUNTS,
+            "navtara_position": position,
+            "tara_name": tara["name"],
+            "tara_hindi_name": tara["hindi"],
+            "tara_nature": tara["nature"],
+            "favourable": not unfavourable,
         },
     }
 
@@ -324,10 +335,10 @@ def evaluate_nakshatra(
     warnings: list[dict] = []
     supporting_signals: list[dict] = []
 
-    navtara_bal_result = evaluate_navtara_bal(birth_nakshatra, nakshatra_name)
-    if navtara_bal_result is not None:
-        reasons.extend(navtara_bal_result["reasons"])
-        warnings.extend(navtara_bal_result["warnings"])
+    tara_bala_result = evaluate_tara_bala(birth_nakshatra, nakshatra_name)
+    if tara_bala_result is not None:
+        reasons.extend(tara_bala_result["reasons"])
+        warnings.extend(tara_bala_result["warnings"])
 
     blocked_for_tithi = TITHI_NINDIT_NAKSHATRA.get(base_tithi, set())
     if nakshatra_name in blocked_for_tithi:
@@ -460,7 +471,7 @@ def evaluate_nakshatra(
             "start_gati_avoid": sorted(GANDANT_START_GATI_AVOID_NAKSHATRA),
         },
         "classifications": classifications,
-        "navtara_bal": navtara_bal_result["navtara_bal"] if navtara_bal_result else None,
+        "tara_bala": tara_bala_result["tara_bala"] if tara_bala_result else None,
         "panchang": snapshot,
         "notes": [
             "current nakshatra rules encode the user-provided partial avoid tables",

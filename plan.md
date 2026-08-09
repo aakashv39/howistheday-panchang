@@ -242,9 +242,11 @@ duplicate schema.
 5. `muhurat_yoga_evaluate` -> `POST /api/muhurat/yoga-evaluate`
 6. `muhurat_karana_evaluate` -> `POST /api/muhurat/karana-evaluate`
 7. `muhurat_hora_evaluate` -> `POST /api/muhurat/hora-evaluate` (supplementary sub-day timing tool; not part of the activity-evaluate verdict)
-8. `muhurat_activity_evaluate` -> `POST /api/muhurat/activity-evaluate` (combines factors 2-6 above; optionally takes `birth_nakshatra` for the Navtara Bal check)
+8. `muhurat_activity_evaluate` -> `POST /api/muhurat/activity-evaluate` (combines factors 2-6 above; optionally takes `birth_nakshatra` for the Tara Bala check)
+9. `muhurat_search` -> `POST /api/muhurat/search` (date-range complement to activity-evaluate: scans `[date_from, date_to]`, max 120 days/request, returns the top-scoring days sorted descending, reject-verdict days excluded)
+10. `muhurat_activity_categories` -> `GET /api/muhurat/activity-categories` (lists the 25-category/subcategory activity taxonomy in `occasions.py` - each category carries its specific subcategories - for populating a category -> subcategory picker or passing as `search`'s `category`/`subcategory` fields; "other_custom" pairs with `custom_activity_description` for free-text classification)
 
-All five factor engines (tithi, nakshatra, vara, yoga, karana) are now implemented and included in `muhurat_activity_evaluate`'s verdict/score aggregation.
+All five factor engines (tithi, nakshatra, vara, yoga, karana) are now implemented and included in `muhurat_activity_evaluate`'s verdict/score aggregation. Tara Bala (`nakshatra_engine.py:evaluate_tara_bala`) reuses the real Navtara Chakra system from `findyourrdaymethod3.py` (Sampat/Vipat/Kshema/Pratyari/Sadhak/Vadha/Mitra/Ati-Mitra/Janma Tara), not a separately-derived bad-day list.
 
 ## Vara endpoint (implemented)
 ### Route

@@ -10,6 +10,7 @@ import gradio as gr
 import requests
 
 import findyourrdaymethod1 as f1
+from occasions import ACTIVITY_CATEGORIES
 
 API_BASE = os.environ.get("API_BASE", "http://127.0.0.1:7860")
 
@@ -321,6 +322,121 @@ def run_activity_evaluate(place, lat, lon, datetime_local, timezone_offset_hours
 
 def get_now() -> str:
     return datetime.now().isoformat()
+
+
+_GRADE_STYLES = {
+    "Excellent": "background:#d4edda;color:#155724;",
+    "Good": "background:#d1ecf1;color:#0c5460;",
+    "Fair": "background:#fff3cd;color:#856404;",
+    "Avoid": "background:#f8d7da;color:#721c24;",
+}
+
+
+def _format_muhurat_search_results_html(data: dict) -> str:
+    if "results" not in data:
+        detail = data.get("detail")
+        if detail is None and isinstance(data.get("error"), dict):
+            detail = data["error"].get("message")
+        detail = detail or json.dumps(data, ensure_ascii=False)
+        return f'<div style="color:#b00020;padding:10px;">Error: {detail}</div>'
+
+    results = data.get("results", [])
+    date_range = data.get("date_range", {})
+    header = (
+        f'<div style="margin-bottom:12px;font-size:14px;">'
+        f'Activity: <strong>{data.get("activity", "")}</strong> &nbsp;|&nbsp; '
+        f'Range: {date_range.get("from", "?")} to {date_range.get("to", "?")} '
+        f'({date_range.get("days_scanned", "?")} days scanned) &nbsp;|&nbsp; '
+        f'Showing top {len(results)}</div>'
+    )
+
+    if not results:
+        return header + '<div style="padding:10px;">No auspicious dates found in this range for the selected activity.</div>'
+
+    cards = []
+    for r in results:
+        badge_style = _GRADE_STYLES.get(r.get("grade"), "background:#eee;color:#333;")
+        tags = r.get("tags") or {}
+        tag_html = " ".join(
+            f'<span style="background:#f0f0f0;border-radius:4px;padding:2px 8px;margin-right:4px;font-size:12px;">{value}</span>'
+            for value in (
+                tags.get("vara_name"),
+                tags.get("tithi_name"),
+                tags.get("nakshatra_name"),
+                tags.get("yoga_name"),
+                tags.get("karana_name"),
+            )
+            if value
+        )
+        reasons_html = "".join(f"<li>{reason}</li>" for reason in r.get("reasons", []))
+
+        tara_html = ""
+        tara = r.get("tara_bala")
+        if tara:
+            state = "favourable" if tara.get("favourable") else "unfavourable"
+            tara_html = (
+                f'<div style="margin-top:6px;font-size:13px;">'
+                f'Tara Bala: <strong>{tara.get("tara_name")}</strong> ({state})</div>'
+            )
+
+        cards.append(
+            f"""
+            <div style="border:1px solid #ddd;border-radius:8px;padding:12px;margin-bottom:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong style="font-size:16px;">{r.get('date')} &mdash; {r.get('weekday_name')}</strong>
+                    <span style="{badge_style}padding:3px 10px;border-radius:12px;font-size:12px;">
+                        {r.get('grade')} ({r.get('score')})
+                    </span>
+                </div>
+                <div style="margin-top:6px;">{tag_html}</div>
+                <ul style="margin-top:8px;padding-left:18px;font-size:13px;">{reasons_html}</ul>
+                {tara_html}
+                <div style="margin-top:6px;font-size:12px;color:#666;">
+                    Sunrise: {r.get('sunrise_local') or '-'} &nbsp;|&nbsp; Sunset: {r.get('sunset_local') or '-'}
+                </div>
+            </div>
+            """
+        )
+
+    return header + "".join(cards)
+
+
+def update_subcategory_choices(category):
+    if not category or category not in ACTIVITY_CATEGORIES:
+        return gr.update(choices=[("(none)", "(none)")], value="(none)")
+    subcats = ACTIVITY_CATEGORIES[category]["subcategories"]
+    choices = [("(none)", "(none)")] + [(label, sub_id) for sub_id, label in subcats.items()]
+    return gr.update(choices=choices, value="(none)")
+
+
+def run_muhurat_search(category, subcategory, custom_activity_description, date_from, date_to, place, lat, lon, timezone_offset_hours, birth_nakshatra, max_results):
+    category_value = category if category and category != "(none)" else None
+    subcategory_value = subcategory if subcategory and subcategory != "(none)" else None
+    birth_nak_value = birth_nakshatra if birth_nakshatra and birth_nakshatra != "(skip)" else None
+
+    payload = {
+        "category": category_value,
+        "subcategory": subcategory_value,
+        "custom_activity_description": custom_activity_description or None,
+        "date_from": date_from,
+        "date_to": date_to,
+        "place": place or "",
+        "latitude": lat,
+        "longitude": lon,
+        "timezone_offset_hours": timezone_offset_hours,
+        "birth_nakshatra": birth_nak_value,
+        "max_results": int(max_results) if max_results else 10,
+    }
+    url = API_BASE + "/api/muhurat/search"
+    try:
+        resp = requests.post(url, json=payload, timeout=60)
+        try:
+            data = resp.json()
+        except Exception:
+            return f'<div style="color:#b00020;padding:10px;">HTTP {resp.status_code}: {resp.text}</div>'
+        return _format_muhurat_search_results_html(data)
+    except Exception as e:
+        return f'<div style="color:#b00020;padding:10px;">Error calling {url}: {e}</div>'
 
 
 def build_ui():
@@ -782,6 +898,103 @@ def build_ui():
                     run_activity_evaluate,
                     inputs=[place8, lat8, lon8, datetime8, tz8, activity8, mode8, strict_mode8, use_now8],
                     outputs=[output8],
+                )
+
+            with gr.TabItem("Find Muhurat"):
+                gr.Markdown("### Find the best dates for an activity (date-range Muhurat search)")
+
+                gr.Markdown("**1. Select category & subcategory**")
+                with gr.Row():
+                    category_search = gr.Dropdown(
+                        choices=[(entry["display_name"], category_id) for category_id, entry in ACTIVITY_CATEGORIES.items()],
+                        value="growth_beginning_auspicious",
+                        label="Category",
+                    )
+                    subcategory_search = gr.Dropdown(
+                        choices=[("(none)", "(none)")]
+                        + [
+                            (label, sub_id)
+                            for sub_id, label in ACTIVITY_CATEGORIES["growth_beginning_auspicious"]["subcategories"].items()
+                        ],
+                        value="(none)",
+                        label="Subcategory",
+                    )
+                custom_activity_search = gr.Textbox(
+                    label="Describe your activity (only used when category is \"Other / Custom Activity\")",
+                    placeholder="e.g. I want to launch my new online store",
+                    visible=False,
+                )
+
+                gr.Markdown("**2. Date range & location**")
+                with gr.Row():
+                    date_from_search = gr.DateTime(label="From", type="string", include_time=False)
+                    date_to_search = gr.DateTime(label="To", type="string", include_time=False)
+
+                with gr.Row():
+                    place_search = gr.Textbox(label="Your City", scale=3, placeholder="e.g. Jammu, India")
+                    lookup_btn_search = gr.Button("📍 Lookup", variant="secondary", scale=1)
+
+                geo_status_search = gr.Textbox(label="Geocoding Status", interactive=False, lines=1)
+
+                with gr.Row():
+                    lat_search = gr.Number(value=19.0760, label="Latitude")
+                    lon_search = gr.Number(value=72.8777, label="Longitude")
+                    tz_search = gr.Number(value=5.5, label="Timezone Offset Hours (optional)")
+
+                gr.Markdown("**3. Your birth details (optional) — adds Tara Bala scoring**")
+                birth_nak_search = gr.Dropdown(
+                    choices=["(skip)"] + f1.NAKSHATRAS,
+                    value="(skip)",
+                    label="Janma Nakshatra (Birth Star)",
+                )
+
+                max_results_search = gr.Number(value=10, precision=0, label="Max results")
+                run_search = gr.Button("Find Auspicious Dates", variant="primary")
+                output_search = gr.HTML(label="Results")
+
+                def _toggle_custom_activity_visibility(category_value):
+                    return gr.update(visible=category_value == "other_custom")
+
+                category_search.change(
+                    update_subcategory_choices,
+                    inputs=[category_search],
+                    outputs=[subcategory_search],
+                )
+
+                category_search.change(
+                    _toggle_custom_activity_visibility,
+                    inputs=[category_search],
+                    outputs=[custom_activity_search],
+                )
+
+                lookup_btn_search.click(
+                    lookup_current_place,
+                    inputs=[place_search],
+                    outputs=[lat_search, lon_search, geo_status_search],
+                )
+
+                place_search.submit(
+                    lookup_current_place,
+                    inputs=[place_search],
+                    outputs=[lat_search, lon_search, geo_status_search],
+                )
+
+                run_search.click(
+                    run_muhurat_search,
+                    inputs=[
+                        category_search,
+                        subcategory_search,
+                        custom_activity_search,
+                        date_from_search,
+                        date_to_search,
+                        place_search,
+                        lat_search,
+                        lon_search,
+                        tz_search,
+                        birth_nak_search,
+                        max_results_search,
+                    ],
+                    outputs=[output_search],
                 )
 
     return demo

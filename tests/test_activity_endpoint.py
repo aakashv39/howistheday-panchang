@@ -27,10 +27,10 @@ def test_activity_evaluate_endpoint_returns_final_verdict():
     assert "factor_results" in body
     assert body["factor_results"]["yoga"]["status"] == "implemented"
     assert body["factor_results"]["karana"]["status"] == "implemented"
-    assert body["navtara_bal"] is None
+    assert body["tara_bala"] is None
 
 
-def test_activity_evaluate_without_birth_nakshatra_omits_navtara_bal():
+def test_activity_evaluate_without_birth_nakshatra_omits_tara_bala():
     response = client.post(
         "/api/muhurat/activity-evaluate",
         json={
@@ -45,10 +45,10 @@ def test_activity_evaluate_without_birth_nakshatra_omits_navtara_bal():
         },
     )
     assert response.status_code == 200
-    assert response.json()["navtara_bal"] is None
+    assert response.json()["tara_bala"] is None
 
 
-def test_activity_evaluate_with_birth_nakshatra_includes_navtara_bal():
+def test_activity_evaluate_with_birth_nakshatra_includes_tara_bala():
     response = client.post(
         "/api/muhurat/activity-evaluate",
         json={
@@ -65,9 +65,10 @@ def test_activity_evaluate_with_birth_nakshatra_includes_navtara_bal():
     )
     assert response.status_code == 200
     body = response.json()
-    navtara = body["navtara_bal"]
-    assert navtara is not None
-    assert navtara["birth_nakshatra"] == "Ashwini"
-    assert 1 <= navtara["navtara_count_1_27"] <= 27
-    if navtara["bad_day"]:
-        assert any(r["rule_id"] == "NAVTARA_BAL_BAD_DAY" for r in body["reason_ids"])
+    tara_bala = body["tara_bala"]
+    assert tara_bala is not None
+    assert tara_bala["birth_nakshatra"] == "Ashwini"
+    assert 1 <= tara_bala["navtara_position"] <= 9
+    assert tara_bala["tara_name"]
+    if not tara_bala["favourable"]:
+        assert any(r["rule_id"] == "TARA_BALA_UNFAVOURABLE" for r in body["reason_ids"])

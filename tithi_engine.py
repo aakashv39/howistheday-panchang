@@ -243,7 +243,7 @@ def evaluate_tithi(
         )
 
     # Rule 6: Education-specific Galagraha constraints.
-    if normalized_activity in {"education", "study", "learning", "upanayan", "sanskar"}:
+    if any(k in normalized_activity for k in {"education", "study", "learning", "upanayan", "sanskar"}):
         education_reject = (base_tithi in EDUCATION_AVOID_BASE_BOTH) or (paksha == "Krishna" and base_tithi == 4) or (tithi_1_30 == 30)
         if education_reject:
             reasons.append(

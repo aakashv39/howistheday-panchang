@@ -65,7 +65,7 @@ def test_tithi_evaluate_endpoint_returns_payload():
     assert "panchang" in body
 
 
-def test_nakshatra_evaluate_with_birth_nakshatra_includes_navtara_bal():
+def test_nakshatra_evaluate_with_birth_nakshatra_includes_tara_bala():
     response = client.post(
         "/api/muhurat/nakshatra-evaluate",
         json={
@@ -81,8 +81,9 @@ def test_nakshatra_evaluate_with_birth_nakshatra_includes_navtara_bal():
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["navtara_bal"] is not None
-    assert body["navtara_bal"]["birth_nakshatra"] == "Ashwini"
+    assert body["tara_bala"] is not None
+    assert body["tara_bala"]["birth_nakshatra"] == "Ashwini"
+    assert body["tara_bala"]["tara_name"]
 
 
 def test_nakshatra_evaluate_endpoint_returns_payload():

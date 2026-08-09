@@ -2,7 +2,7 @@ import datetime
 from typing import Literal
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -12,7 +12,9 @@ from findyourrdaymethod3 import calculate_prediction_method3
 from activity_engine import evaluate_activity
 from hora_engine import evaluate_hora
 from karana_engine import evaluate_karana
+from muhurat_search import MuhuratSearchError, search_muhurat
 from nakshatra_engine import evaluate_nakshatra
+from occasions import ACTIVITY_CATEGORIES
 from panchang_calculator import build_panchang_snapshot
 from tithi_engine import evaluate_tithi
 from vara_engine import evaluate_vara
@@ -137,6 +139,22 @@ class HoraEvaluateRequest(BaseModel):
     longitude: float | None = None
     timezone_offset_hours: float | None = None
     activity: str = "general"
+
+
+class MuhuratSearchRequest(BaseModel):
+    activity: str | None = None
+    category: str | None = None
+    subcategory: str | None = None
+    custom_activity_description: str | None = None
+    date_from: str
+    date_to: str
+    place: str = "Mumbai"
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
+    birth_nakshatra: str | None = None
+    max_results: int = 10
+    mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
 
 
 @app.get("/api/health", summary="Health check", description="Liveness check for the API service.")
@@ -339,7 +357,7 @@ def hora_evaluate_api(request: HoraEvaluateRequest) -> dict:
     description=(
         "Aggregates tithi, nakshatra, vara, yoga, and karana engines into one verdict/score for an "
         "activity at a date/time and location. If birth_nakshatra is supplied, also folds in the "
-        "Navtara Bal check. Tool name for agent registration: muhurat_activity_evaluate."
+        "Tara Bala (Navtara Chakra) check. Tool name for agent registration: muhurat_activity_evaluate."
     ),
 )
 def activity_evaluate_api(request: ActivityEvaluateRequest) -> dict:
@@ -354,6 +372,66 @@ def activity_evaluate_api(request: ActivityEvaluateRequest) -> dict:
         request.strict_mode,
         request.birth_nakshatra,
     )
+
+
+@app.get(
+    "/api/muhurat/activity-categories",
+    summary="List the category/subcategory activity taxonomy for muhurat search",
+    description=(
+        "25-category activity picker (24 categories plus \"other_custom\" for free-text input), each with "
+        "its specific subcategories, for populating a category -> subcategory selector. Pass the category "
+        "id as `category` (optionally `subcategory` too) to /api/muhurat/search. When `category` is "
+        "\"other_custom\", also pass `custom_activity_description` and it will be classified to the "
+        "closest category via keyword matching."
+    ),
+)
+def activity_categories_api() -> dict:
+    return {
+        "categories": [
+            {
+                "id": category_id,
+                "display_name": entry["display_name"],
+                "subcategories": [
+                    {"id": subcategory_id, "display_name": subcategory_label}
+                    for subcategory_id, subcategory_label in entry["subcategories"].items()
+                ],
+            }
+            for category_id, entry in ACTIVITY_CATEGORIES.items()
+        ]
+    }
+
+
+@app.post(
+    "/api/muhurat/search",
+    summary="Search a date range for the best muhurat dates",
+    description=(
+        "Scans every day in [date_from, date_to] (max 120 days), evaluates each via the same logic as "
+        "muhurat_activity_evaluate, and returns the top max_results days sorted by score descending "
+        "(reject-verdict days excluded). Pass a `category` id (see /api/muhurat/activity-categories), "
+        "optionally with a `subcategory` id for a more specific match; use category \"other_custom\" with "
+        "`custom_activity_description` for free text; or pass a free-text `activity` override directly. "
+        "Tool name for agent registration: muhurat_search."
+    ),
+)
+def muhurat_search_api(request: MuhuratSearchRequest) -> dict:
+    try:
+        return search_muhurat(
+            request.activity,
+            request.date_from,
+            request.date_to,
+            request.place,
+            request.latitude,
+            request.longitude,
+            request.timezone_offset_hours,
+            request.birth_nakshatra,
+            request.max_results,
+            request.mode,
+            request.category,
+            request.subcategory,
+            request.custom_activity_description,
+        )
+    except MuhuratSearchError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 if __name__ == "__main__":

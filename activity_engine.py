@@ -161,7 +161,7 @@ def evaluate_activity(
         "score": score,
         "reason_ids": reason_ids,
         "factor_results": factor_results,
-        "navtara_bal": nakshatra_result.get("navtara_bal"),
+        "tara_bala": nakshatra_result.get("tara_bala"),
         "panchang": snapshot,
         "explanation": explanation,
         "notes": [
