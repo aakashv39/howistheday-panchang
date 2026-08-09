@@ -186,7 +186,7 @@ def calculate_prediction_method3(
     use_birth_nak: str,
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
-) -> str:
+) -> dict:
     """Method 3 — Navtara Chakra prediction.
 
     Determines the Navtara (nine-star) position of today's moon nakshatra
@@ -202,7 +202,10 @@ def calculate_prediction_method3(
     # Resolve birth nakshatra
     if use_birth_nak == "No":
         if birth_dt is None:
-            return "Method 3 (Navtara Chakra): Please provide a valid Date of Birth when DOB mode is selected."
+            return {
+                "result": "Method 3 (Navtara Chakra): Please provide a valid Date of Birth when DOB mode is selected.",
+                "details": None,
+            }
         birth_nak = f1.birth_nakshatra_from_dob(birth_dt.date(), longitude)
         birth_source = f"Calculated from DOB ({birth_dt.date()}) → {birth_nak}"
     else:
@@ -211,15 +214,21 @@ def calculate_prediction_method3(
 
     if birth_nak not in f1.NAKSHATRAS:
         if birth_nak == "Abhijit":
-            return (
-                "Method 3 (Navtara Chakra): Abhijit is included in metadata but "
-                "not in the 27-nakshatra Navtara cycle used by this method. "
-                "Please choose one of the standard 27 nakshatras."
-            )
-        return (
-            f"Method 3 (Navtara Chakra): Unsupported birth nakshatra '{birth_nak}'. "
-            "Please use a standard 27-nakshatra name."
-        )
+            return {
+                "result": (
+                    "Method 3 (Navtara Chakra): Abhijit is included in metadata but "
+                    "not in the 27-nakshatra Navtara cycle used by this method. "
+                    "Please choose one of the standard 27 nakshatras."
+                ),
+                "details": None,
+            }
+        return {
+            "result": (
+                f"Method 3 (Navtara Chakra): Unsupported birth nakshatra '{birth_nak}'. "
+                "Please use a standard 27-nakshatra name."
+            ),
+            "details": None,
+        }
 
     # Current moon nakshatra
     current_moon = normalize_nakshatra_name(f1.current_moon_nakshatra(today_dt, longitude))
@@ -235,23 +244,24 @@ def calculate_prediction_method3(
     count = f1.nakshatra_count(birth_nak, current_moon)
     cycle = ((count - 1) // 9) + 1  # 1, 2, or 3
 
-    return (
-        f"Method: Method 3 (Navtara Chakra)\n"
-        f"Birth Nakshatra: {birth_source}\n"
-        f"Birth Nakshatra Details: {format_nakshatra_star_lord(birth_nak)}\n"
-        f"Current Place: {place}\n"
-        f"Today's Moon Nakshatra: {current_moon}\n"
-        f"Today's Moon Nakshatra Details: {format_nakshatra_star_lord(current_moon)}\n"
-        f"Today's Tithi: {tithi_choice}\n"
-        f"\n"
-        f"Navtara Analysis:\n"
-        f"  Count from birth NK to moon NK: {count} (Cycle {cycle} of 3)\n"
-        f"  Navtara Position: {position} / 9\n"
-        f"  Tara Name: {tara['name']} ({tara['hindi']})\n"
-        f"  Nature: {tara['nature']}\n"
-        f"\n"
-        f"Prediction: {tara['result']}"
-    )
+    return {
+        "result": tara["result"],
+        "details": {
+            "birth_source": birth_source,
+            "birth_nakshatra": birth_nak,
+            "birth_nakshatra_star_lord": format_nakshatra_star_lord(birth_nak),
+            "current_place": place,
+            "current_moon_nakshatra": current_moon,
+            "current_moon_nakshatra_star_lord": format_nakshatra_star_lord(current_moon),
+            "today_tithi": tithi_choice,
+            "nakshatra_count": count,
+            "cycle": cycle,
+            "navtara_position": position,
+            "tara_name": tara["name"],
+            "tara_hindi_name": tara["hindi"],
+            "tara_nature": tara["nature"],
+        },
+    }
 
 
 if __name__ == "__main__":

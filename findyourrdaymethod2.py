@@ -7,12 +7,13 @@ import findyourrdaymethod1 as f1
 def calculate_prediction_method2(
     birth_date: object,
     birth_nakshatra: str,
+    birth_place: Optional[str],
     place: str,
     today_date: object,
     use_birth_nak: str,
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
-) -> str:
+) -> dict:
     """Alternative 'Method 2' prediction.
 
     Uses helpers from `findyourrdaymethod1` and a slightly different
@@ -27,10 +28,16 @@ def calculate_prediction_method2(
 
     if use_birth_nak == "No":
         if birth_dt is None:
-            return "Method2: Please provide a valid Date of Birth when DOB mode is selected."
-        birth_date_value = birth_dt.date()
-        birth_nak = f1.birth_nakshatra_from_dob(birth_date_value, longitude)
-        birth_source = f"DOB -> {birth_nak}"
+            return {"result": "Method2: Please provide a valid Date of Birth when DOB mode is selected.", "details": None}
+        if not f1._has_explicit_time_input(birth_date, birth_dt):
+            return {"result": "Method2: Please provide Date of Birth with time when DOB mode is selected.", "details": None}
+        birth_place_text = (birth_place or "").strip()
+        if not birth_place_text:
+            return {"result": "Method2: Please provide Birth Place when DOB mode is selected.", "details": None}
+
+        _, birth_lon = f1._get_location(birth_place_text)
+        birth_nak = f1.birth_nakshatra_from_birth_datetime(birth_dt, birth_lon)
+        birth_source = f"DOB+Time+BirthPlace ({birth_place_text}) -> {birth_nak}"
     else:
         birth_nak = birth_nakshatra
         birth_source = f"Selected birth nakshatra: {birth_nak}"
@@ -55,24 +62,24 @@ def calculate_prediction_method2(
 
     interpretation = f1.RESULTS.get(remainder, "No interpretation available.")
 
-    return (
-        f"Method: Method2 (alternative algorithm)\n"
-        f"Birth input: {birth_source}\n"
-        f"Current place: {place}\n"
-        f"Longitude: {longitude}\n"
-        f"Today's Moon Nakshatra: {current_moon}\n"
-        f"Today's Tithi: {tithi_choice}\n"
-        f"Sun-Moon angle: {sun_moon_angle:.2f}\u00b0 (bucket={bucket})\n"
-        f"Computed raw total: {raw_total}\n"
-        f"Result number: {remainder}\n"
-        f"Interpretation: {interpretation}\n\n"
-        f"Details:\n"
-        f"- Nakshatra count from birth NK to today Moon NK: {nak_count}\n"
-        f"- Weekday number (Sunday=1): {day_num}\n"
-        f"- Tithi number: {tithi_num}\n"
-        f"- Sun-Moon bucket (45° per bucket): {bucket}\n"
-        f"- Final remainder (1-9): {remainder}"
-    )
+    return {
+        "result": interpretation,
+        "details": {
+            "birth_source": birth_source,
+            "birth_nakshatra": birth_nak,
+            "current_place": place,
+            "longitude": longitude,
+            "current_moon_nakshatra": current_moon,
+            "today_tithi": tithi_choice,
+            "sun_moon_angle": round(sun_moon_angle, 2),
+            "sun_moon_bucket": bucket,
+            "nakshatra_count": nak_count,
+            "weekday_number": day_num,
+            "tithi_number": tithi_num,
+            "raw_total": raw_total,
+            "result_number": remainder,
+        },
+    }
 
 
 if __name__ == "__main__":
@@ -81,6 +88,7 @@ if __name__ == "__main__":
         calculate_prediction_method2(
             "1990-01-01",
             "Ashwini",
+            "Mumbai",
             "Mumbai",
             datetime.datetime(2026, 7, 29, 12, 0),
             "Yes",

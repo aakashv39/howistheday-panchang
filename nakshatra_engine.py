@@ -1,5 +1,6 @@
 from dataclasses import asdict
 
+import findyourrdaymethod1 as f1
 from panchang_calculator import build_panchang_snapshot
 
 TITHI_NINDIT_NAKSHATRA: dict[int, set[str]] = {
@@ -33,6 +34,66 @@ MASS_SHUNYA_NAKSHATRA: dict[str, set[str]] = {
 
 GANDANT_FULL_AVOID_NAKSHATRA = {"Ashlesha", "Jyeshtha", "Revati"}
 GANDANT_START_GATI_AVOID_NAKSHATRA = {"Ashwini", "Magha", "Mula"}
+
+# Dhruvank "hours" value per nakshatra from source guidance, used to locate the
+# Vish Ghati (poison period) window within the nakshatra. The source text is
+# ambiguous about exact units, so this is reinterpreted as a gati-elapsed offset
+# (same normalized 0-60 gati scale used by the tithi/yoga engines' gati helpers)
+# via hours * 2.5 (60 gati == 24 hours), not a literal real-time-elapsed lookup.
+NAKSHATRA_VISH_GHATI_DHRUVANK_HOURS: dict[str, float] = {
+    "Ashwini": 20.0,
+    "Bharani": 9.6,
+    "Krittika": 12.0,
+    "Rohini": 16.0,
+    "Mrigashira": 5.6,
+    "Ardra": 8.4,
+    "Punarvasu": 12.0,
+    "Pushya": 8.0,
+    "Ashlesha": 12.8,
+    "Magha": 12.0,
+    "Purva Phalguni": 8.0,
+    "Uttara Phalguni": 7.2,
+    "Hasta": 8.4,
+    "Chitra": 8.0,
+    "Swati": 5.6,
+    "Vishakha": 5.6,
+    "Anuradha": 4.0,
+    "Jyeshtha": 5.6,
+    "Mula": 22.4,
+    "Purva Ashadha": 9.6,
+    "Uttara Ashadha": 8.0,
+    "Shravana": 4.0,
+    "Dhanishta": 4.0,
+    "Shatabhisha": 7.2,
+    "Purva Bhadrapada": 6.4,
+    "Uttara Bhadrapada": 9.6,
+    "Revati": 12.0,
+}
+VISH_GHATI_WINDOW_GATI = 4.0
+_HOURS_TO_GATI_SCALE = 2.5  # 60 gati == 24 hours
+
+# Navtara Bal bad-day counts (1-27) from the birth nakshatra: the birth
+# nakshatra itself (count 1) plus counts 3, 7, 12, 14, 16, 21, 23, 25.
+# This is a distinct muhurat check from findyourrdaymethod3.py's Navtara Chakra
+# numerology feature, which answers a different question (personal daily
+# prediction) using different math.
+NAVTARA_BAL_BAD_COUNTS = {1, 3, 7, 12, 14, 16, 21, 23, 25}
+
+# Hindu solar month -> forbidden moon rashi (Kharab Rashi) from source guidance.
+KHARAB_RASHI_BY_MONTH: dict[str, str] = {
+    "Chaitra": "Kumbha",
+    "Vaishakh": "Meena",
+    "Jyeshtha": "Vrishabha",
+    "Ashadha": "Mithuna",
+    "Shravan": "Mesha",
+    "Bhadrapada": "Kanya",
+    "Ashwin": "Vrishchika",
+    "Kartik": "Tula",
+    "Margashirsha": "Dhanu",
+    "Paush": "Karka",
+    "Magha": "Makara",
+    "Phalguna": "Simha",
+}
 
 NAKSHATRA_CLASSIFICATIONS: dict[str, dict] = {
     "dhruva": {
@@ -170,6 +231,54 @@ def _normalize_activity(activity: str | None) -> str:
     return activity.strip().lower()
 
 
+def _nakshatra_gati_elapsed(snapshot: dict) -> float:
+    nakshatra_span = 360.0 / 27.0
+    moon_longitude = float(snapshot["moon_longitude"])
+    in_nakshatra_degrees = moon_longitude % nakshatra_span
+    return (in_nakshatra_degrees / nakshatra_span) * 60.0
+
+
+def evaluate_navtara_bal(birth_nakshatra: str | None, current_nakshatra_name: str) -> dict | None:
+    """Birth-nakshatra-relative good/bad day check, the doc's "golden rule".
+
+    Returns None when birth_nakshatra is not supplied or not recognized, so
+    callers can treat this as an optional factor rather than a required one.
+    """
+    normalized_birth = (birth_nakshatra or "").strip()
+    if normalized_birth not in f1.NAKSHATRAS:
+        return None
+
+    birth_idx = f1.NAKSHATRAS.index(normalized_birth) + 1
+    current_idx = f1.NAKSHATRAS.index(current_nakshatra_name) + 1
+    navtara_count_1_27 = ((current_idx - birth_idx) % 27) + 1
+
+    reasons: list[dict] = []
+    if navtara_count_1_27 in NAVTARA_BAL_BAD_COUNTS:
+        reasons.append(
+            {
+                "rule_id": "NAVTARA_BAL_BAD_DAY",
+                "severity": "hard_reject",
+                "message": "Current nakshatra falls on a Navtara Bal bad-day count from the birth nakshatra.",
+                "context": {
+                    "birth_nakshatra": normalized_birth,
+                    "current_nakshatra": current_nakshatra_name,
+                    "navtara_count_1_27": navtara_count_1_27,
+                },
+            }
+        )
+
+    return {
+        "reasons": reasons,
+        "warnings": [],
+        "navtara_bal": {
+            "birth_nakshatra": normalized_birth,
+            "current_nakshatra": current_nakshatra_name,
+            "navtara_count_1_27": navtara_count_1_27,
+            "bad_day": navtara_count_1_27 in NAVTARA_BAL_BAD_COUNTS,
+        },
+    }
+
+
 def _classifications_for_nakshatra(nakshatra_name: str) -> list[dict]:
     classification_keys = NAKSHATRA_TO_CLASSIFICATIONS.get(nakshatra_name, [])
     return [
@@ -191,6 +300,7 @@ def evaluate_nakshatra(
     timezone_offset_hours: float | None,
     activity: str | None,
     mode: str,
+    birth_nakshatra: str | None = None,
 ) -> dict:
     normalized_activity = _normalize_activity(activity)
 
@@ -213,6 +323,11 @@ def evaluate_nakshatra(
     reasons: list[dict] = []
     warnings: list[dict] = []
     supporting_signals: list[dict] = []
+
+    navtara_bal_result = evaluate_navtara_bal(birth_nakshatra, nakshatra_name)
+    if navtara_bal_result is not None:
+        reasons.extend(navtara_bal_result["reasons"])
+        warnings.extend(navtara_bal_result["warnings"])
 
     blocked_for_tithi = TITHI_NINDIT_NAKSHATRA.get(base_tithi, set())
     if nakshatra_name in blocked_for_tithi:
@@ -270,6 +385,37 @@ def evaluate_nakshatra(
             }
         )
 
+    dhruvank_hours = NAKSHATRA_VISH_GHATI_DHRUVANK_HOURS.get(nakshatra_name)
+    if dhruvank_hours is not None:
+        gati_elapsed = _nakshatra_gati_elapsed(snapshot)
+        window_start_gati = dhruvank_hours * _HOURS_TO_GATI_SCALE
+        window_end_gati = window_start_gati + VISH_GHATI_WINDOW_GATI
+        if window_start_gati <= gati_elapsed < window_end_gati:
+            warnings.append(
+                {
+                    "rule_id": "NAKSHATRA_VISH_GHATI",
+                    "severity": "warning",
+                    "message": "Current time falls within this nakshatra's Vish Ghati (poison period) window.",
+                    "context": {
+                        "nakshatra_name": nakshatra_name,
+                        "gati_elapsed_approx": round(gati_elapsed, 2),
+                        "window_start_gati_approx": round(window_start_gati, 2),
+                    },
+                }
+            )
+
+    kharab_rashi = KHARAB_RASHI_BY_MONTH.get(month)
+    moon_rashi_name = snapshot.get("moon_rashi_name")
+    if kharab_rashi is not None and moon_rashi_name == kharab_rashi:
+        warnings.append(
+            {
+                "rule_id": "KHARAB_RASHI",
+                "severity": "warning",
+                "message": f"Moon is in {moon_rashi_name}, the Kharab Rashi (avoided moon sign) for {month}.",
+                "context": {"month": month, "moon_rashi_name": moon_rashi_name},
+            }
+        )
+
     if not reasons:
         supporting_signals.append(
             {
@@ -314,11 +460,13 @@ def evaluate_nakshatra(
             "start_gati_avoid": sorted(GANDANT_START_GATI_AVOID_NAKSHATRA),
         },
         "classifications": classifications,
+        "navtara_bal": navtara_bal_result["navtara_bal"] if navtara_bal_result else None,
         "panchang": snapshot,
         "notes": [
             "current nakshatra rules encode the user-provided partial avoid tables",
             "gandant rules include full avoid nakshatras and partial first-gati warnings",
             "nakshatra nature classifications are included for downstream use",
             "more nakshatra rules can be appended without changing the engine contract",
+            "vish ghati window position is reinterpreted from an ambiguous source hours value as a normalized gati offset, not a literal real-time-elapsed lookup",
         ],
     }

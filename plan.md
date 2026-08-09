@@ -231,16 +231,20 @@ This keeps React simple while preserving modularity for chatbot tool chaining.
 ```
 
 ## Chatbot tool registration examples
-Use these tool names and route mappings in your orchestrator:
+Use these tool names and route mappings in your orchestrator. All routes now
+carry `summary`/`description` metadata in `main.py`, so `GET /openapi.json` can
+be used directly as the agent tool manifest instead of hand-maintaining a
+duplicate schema.
 1. `muhurat_panchang_snapshot` -> `POST /api/muhurat/panchang-snapshot`
 2. `muhurat_tithi_evaluate` -> `POST /api/muhurat/tithi-evaluate`
-3. `muhurat_activity_evaluate` -> `POST /api/muhurat/activity-evaluate`
+3. `muhurat_nakshatra_evaluate` -> `POST /api/muhurat/nakshatra-evaluate`
+4. `muhurat_vara_evaluate` -> `POST /api/muhurat/vara-evaluate`
+5. `muhurat_yoga_evaluate` -> `POST /api/muhurat/yoga-evaluate`
+6. `muhurat_karana_evaluate` -> `POST /api/muhurat/karana-evaluate`
+7. `muhurat_hora_evaluate` -> `POST /api/muhurat/hora-evaluate` (supplementary sub-day timing tool; not part of the activity-evaluate verdict)
+8. `muhurat_activity_evaluate` -> `POST /api/muhurat/activity-evaluate` (combines factors 2-6 above; optionally takes `birth_nakshatra` for the Navtara Bal check)
 
-Optional expert tools (next phase):
-1. `muhurat_nakshatra_evaluate` -> `POST /api/muhurat/nakshatra-evaluate`
-2. `muhurat_vara_evaluate` -> `POST /api/muhurat/vara-evaluate`
-3. `muhurat_yoga_evaluate` -> `POST /api/muhurat/yoga-evaluate`
-4. `muhurat_karana_evaluate` -> `POST /api/muhurat/karana-evaluate`
+All five factor engines (tithi, nakshatra, vara, yoga, karana) are now implemented and included in `muhurat_activity_evaluate`'s verdict/score aggregation.
 
 ## Vara endpoint (implemented)
 ### Route
@@ -261,12 +265,21 @@ Optional expert tools (next phase):
 7. Karana half index: `floor(((moon - sun) mod 360) / 6) + 1`, map using traditional sequence.
 
 ## Time handling strategy
-1. If `datetime_local` has timezone info, use it directly.
-2. Else if `timezone_offset_hours` is provided, apply it.
-3. Else if longitude is provided, approximate offset as `longitude / 15`.
-4. Else fallback to known place mapping.
+Location/timezone resolution (`panchang_calculator._resolve_location`), in order:
+1. Explicit `latitude`/`longitude` + `timezone_offset_hours`: used as-is.
+2. Explicit `latitude`/`longitude` without `timezone_offset_hours`: resolved via `location_service.resolve_timezone` (Open-Meteo `timezone=auto` lookup), not a `longitude / 15` approximation.
+3. `place` matching the legacy hardcoded 9-city table (`findyourrdaymethod1.CITY_COORDINATES`): used as-is, no network call, so existing India-city behavior stays instant/offline.
+4. Any other `place` name: geocoded via `location_service.geocode_place` (Open-Meteo geocoding, Nominatim fallback) - this is what makes "any location" work, not just the original 9 cities.
+5. Nothing usable supplied: falls back to `(0, 0)` with a note.
 
-`sunrise_tithi` mode in v1 uses a 06:00 local-time proxy and returns a note that this is approximation. Later version will integrate exact astronomical sunrise.
+If timezone resolution fails at any network-dependent step, it falls back to the `longitude / 15` approximation and records a note - callers should check `PanchangSnapshot.notes` and `location_source` for how the location was actually resolved.
+
+`sunrise_tithi` mode uses real astronomical sunrise via Swiss Ephemeris `rise_trans` as the default path; the 06:00 local-time proxy is only a fallback for circumpolar/calc-failure edge cases and is noted when used.
+
+## Known limitations / deferred work
+1. **Performance**: each `evaluate_*` engine independently rebuilds the full `PanchangSnapshot`; `tithi_engine.evaluate_tithi` alone builds up to 3 (plus more when the Avam/Tristrik same-day sampling runs), and `activity_engine.evaluate_activity` triggers 5 top-level builds via its sub-engines. This is a real latency cost for agent tool-calling at volume and is deferred - not fixed in this pass. A future pass should pass a single pre-built snapshot into each engine instead of each rebuilding one.
+2. **Geocoding reliability**: place-name geocoding and coordinate timezone resolution depend on free third-party HTTP APIs (Open-Meteo, Nominatim) with no SLA and Nominatim's usage-policy rate limits. Results are cached in-process per place/coordinate, but there's no persistent cache or offline fallback beyond the 9-city table and the `longitude / 15` approximation.
+3. Not yet implemented from the source doc: exact per-historical-date DST-aware timezone offsets (the current offset reflects "now", not the requested date), and any doc content beyond what's summarized in this file.
 
 ## Files to add or update
 1. Add `panchang_calculator.py`.

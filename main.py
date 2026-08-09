@@ -2,29 +2,59 @@ import datetime
 from typing import Literal
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from findyourrdaymethod1 import calculate_prediction
 from findyourrdaymethod2 import calculate_prediction_method2
 from findyourrdaymethod3 import calculate_prediction_method3
 from activity_engine import evaluate_activity
+from hora_engine import evaluate_hora
+from karana_engine import evaluate_karana
 from nakshatra_engine import evaluate_nakshatra
 from panchang_calculator import build_panchang_snapshot
 from tithi_engine import evaluate_tithi
 from vara_engine import evaluate_vara
 from yoga_engine import evaluate_yoga
 
-app = FastAPI()
+app = FastAPI(
+    title="Panchang & Muhurat API",
+    description=(
+        "Hindu Panchang calculation and Muhurat (auspicious-timing) rule evaluation, "
+        "intended for direct HTTP use and as tools for a multi-agent orchestrator. "
+        "The Gradio UI in this repo is for manual testing only, not a production surface."
+    ),
+    version="1.0.0",
+)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    # Ensures a tool-calling agent always gets a parseable JSON error body
+    # instead of a bare 500 with no body, even for failures not already
+    # handled defensively inside individual engines (e.g. an unexpected
+    # third-party API response shape).
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "type": type(exc).__name__,
+                "message": str(exc),
+                "path": request.url.path,
+            }
+        },
+    )
 
 
 class PanchangRequest(BaseModel):
-    birth_date: datetime.datetime | None = None
+    birth_date: str | datetime.datetime | None = None
     birth_nakshatra: str | None = None
+    birth_place: str | None = None
     place: str = "Mumbai"
     latitude: float | None = None
     longitude: float | None = None
-    today_date: datetime.datetime | None = None
+    today_date: str | datetime.datetime | None = None
     use_birth_nak: str = "No"
 
 
@@ -56,6 +86,7 @@ class ActivityEvaluateRequest(BaseModel):
     activity: str = "general"
     mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
     strict_mode: bool = True
+    birth_nakshatra: str | None = None
 
 
 class VaraEvaluateRequest(BaseModel):
@@ -76,6 +107,7 @@ class NakshatraEvaluateRequest(BaseModel):
     timezone_offset_hours: float | None = None
     activity: str = "general"
     mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
+    birth_nakshatra: str | None = None
 
 
 class YogaEvaluateRequest(BaseModel):
@@ -88,42 +120,73 @@ class YogaEvaluateRequest(BaseModel):
     mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
 
 
-@app.get("/api/health")
+class KaranaEvaluateRequest(BaseModel):
+    datetime_local: datetime.datetime | None = None
+    place: str = "Mumbai"
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
+    activity: str = "general"
+    mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
+
+
+class HoraEvaluateRequest(BaseModel):
+    datetime_local: datetime.datetime | None = None
+    place: str = "Mumbai"
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
+    activity: str = "general"
+
+
+@app.get("/api/health", summary="Health check", description="Liveness check for the API service.")
 def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/api/panchang")
+@app.post(
+    "/api/panchang",
+    summary="Legacy numerology prediction (method 1)",
+    description="Personal daily-number numerology prediction from birth nakshatra + weekday + tithi. Not a muhurat/panchang engine; kept separate from the /api/muhurat/* tools.",
+)
 def panchang_api(request: PanchangRequest) -> dict:
-    prediction = calculate_prediction(
+    return calculate_prediction(
         request.birth_date,
         request.birth_nakshatra or "",
+        request.birth_place,
         request.place,
         request.today_date,
         request.use_birth_nak,
         request.latitude,
         request.longitude,
     )
-    return {"prediction": prediction}
 
 
-@app.post("/api/panchang/method2")
+@app.post(
+    "/api/panchang/method2",
+    summary="Legacy numerology prediction (method 2)",
+    description="Alternate-weighting variant of the method-1 numerology prediction. Not a muhurat/panchang engine.",
+)
 def panchang_api_method2(request: PanchangRequest) -> dict:
-    prediction = calculate_prediction_method2(
+    return calculate_prediction_method2(
         request.birth_date,
         request.birth_nakshatra or "",
+        request.birth_place,
         request.place,
         request.today_date,
         request.use_birth_nak,
         request.latitude,
         request.longitude,
     )
-    return {"prediction": prediction}
 
 
-@app.post("/api/panchang/method3")
+@app.post(
+    "/api/panchang/method3",
+    summary="Legacy numerology prediction (Navtara Chakra)",
+    description="9-star Navtara Chakra cycle prediction from birth nakshatra. Not a muhurat/panchang engine.",
+)
 def panchang_api_method3(request: PanchangRequest) -> dict:
-    prediction = calculate_prediction_method3(
+    return calculate_prediction_method3(
         request.birth_date,
         request.birth_nakshatra or "",
         request.place,
@@ -132,10 +195,18 @@ def panchang_api_method3(request: PanchangRequest) -> dict:
         request.latitude,
         request.longitude,
     )
-    return {"prediction": prediction}
 
 
-@app.post("/api/muhurat/panchang-snapshot")
+@app.post(
+    "/api/muhurat/panchang-snapshot",
+    summary="Full Panchang snapshot for a date/time and location",
+    description=(
+        "Computes Tithi, Vara, Nakshatra, Yoga, Karana, sunrise/sunset, Hindu solar month, "
+        "moon rashi, and lagna rashi for any location. Location can be given as lat/long, "
+        "as lat/long with an explicit timezone_offset_hours, or as a bare place name (geocoded). "
+        "Tool name for agent registration: muhurat_panchang_snapshot."
+    ),
+)
 def panchang_snapshot_api(request: PanchangSnapshotRequest) -> dict:
     snapshot = build_panchang_snapshot(
         request.datetime_local.isoformat() if request.datetime_local else None,
@@ -148,7 +219,11 @@ def panchang_snapshot_api(request: PanchangSnapshotRequest) -> dict:
     return snapshot.__dict__
 
 
-@app.post("/api/muhurat/tithi-evaluate")
+@app.post(
+    "/api/muhurat/tithi-evaluate",
+    summary="Evaluate tithi rejection rules for muhurat",
+    description="Rejection-first tithi evaluation: verdict, score, reasons, warnings for a date/time, location, and activity. Tool name for agent registration: muhurat_tithi_evaluate.",
+)
 def tithi_evaluate_api(request: TithiEvaluateRequest) -> dict:
     return evaluate_tithi(
         request.datetime_local.isoformat() if request.datetime_local else None,
@@ -161,7 +236,15 @@ def tithi_evaluate_api(request: TithiEvaluateRequest) -> dict:
     )
 
 
-@app.post("/api/muhurat/nakshatra-evaluate")
+@app.post(
+    "/api/muhurat/nakshatra-evaluate",
+    summary="Evaluate nakshatra rules for muhurat",
+    description=(
+        "Nakshatra evaluation covering nindit tithi/nakshatra combos, mass-shunya nakshatra, gandant, "
+        "vish ghati, and kharab rashi. If birth_nakshatra is supplied, also runs the Navtara Bal "
+        "birth-nakshatra-relative good/bad-day check. Tool name for agent registration: muhurat_nakshatra_evaluate."
+    ),
+)
 def nakshatra_evaluate_api(request: NakshatraEvaluateRequest) -> dict:
     return evaluate_nakshatra(
         request.datetime_local.isoformat() if request.datetime_local else None,
@@ -171,10 +254,15 @@ def nakshatra_evaluate_api(request: NakshatraEvaluateRequest) -> dict:
         request.timezone_offset_hours,
         request.activity,
         request.mode,
+        request.birth_nakshatra,
     )
 
 
-@app.post("/api/muhurat/yoga-evaluate")
+@app.post(
+    "/api/muhurat/yoga-evaluate",
+    summary="Evaluate yoga rules for muhurat",
+    description="Full 27-yoga rule table evaluation with always-reject yogas, blocked-start-gati windows, and activity overlays. Tool name for agent registration: muhurat_yoga_evaluate.",
+)
 def yoga_evaluate_api(request: YogaEvaluateRequest) -> dict:
     return evaluate_yoga(
         request.datetime_local.isoformat() if request.datetime_local else None,
@@ -187,7 +275,11 @@ def yoga_evaluate_api(request: YogaEvaluateRequest) -> dict:
     )
 
 
-@app.post("/api/muhurat/vara-evaluate")
+@app.post(
+    "/api/muhurat/vara-evaluate",
+    summary="Evaluate weekday (vara) rules for muhurat",
+    description="Weekday-based activity guidance including the Saturday iron/oil avoidance rule and keyword-based activity-category alignment. Tool name for agent registration: muhurat_vara_evaluate.",
+)
 def vara_evaluate_api(request: VaraEvaluateRequest) -> dict:
     return evaluate_vara(
         request.datetime_local.isoformat() if request.datetime_local else None,
@@ -200,7 +292,56 @@ def vara_evaluate_api(request: VaraEvaluateRequest) -> dict:
     )
 
 
-@app.post("/api/muhurat/activity-evaluate")
+@app.post(
+    "/api/muhurat/karana-evaluate",
+    summary="Evaluate karana rules for muhurat",
+    description=(
+        "Karana evaluation: Vishti (unconditional hard reject), fixed karanas rejected outside their "
+        "narrow permitted use (medicine/tantra, animal-related, poison/epidemic, puja/dan/pitru), and "
+        "movable-karana activity alignment. Tool name for agent registration: muhurat_karana_evaluate."
+    ),
+)
+def karana_evaluate_api(request: KaranaEvaluateRequest) -> dict:
+    return evaluate_karana(
+        request.datetime_local.isoformat() if request.datetime_local else None,
+        request.place,
+        request.latitude,
+        request.longitude,
+        request.timezone_offset_hours,
+        request.activity,
+        request.mode,
+    )
+
+
+@app.post(
+    "/api/muhurat/hora-evaluate",
+    summary="Look up the current planetary Hora (sub-day timing fallback)",
+    description=(
+        "Supplementary sub-day timing tool: current planetary hora, its guidance, and upcoming horas "
+        "in the day matching the given activity. Informational only, not a reject/allow gate, and not "
+        "included in muhurat_activity_evaluate's verdict. Tool name for agent registration: muhurat_hora_evaluate."
+    ),
+)
+def hora_evaluate_api(request: HoraEvaluateRequest) -> dict:
+    return evaluate_hora(
+        request.datetime_local.isoformat() if request.datetime_local else None,
+        request.place,
+        request.latitude,
+        request.longitude,
+        request.timezone_offset_hours,
+        request.activity,
+    )
+
+
+@app.post(
+    "/api/muhurat/activity-evaluate",
+    summary="Combined final muhurat verdict for an activity",
+    description=(
+        "Aggregates tithi, nakshatra, vara, yoga, and karana engines into one verdict/score for an "
+        "activity at a date/time and location. If birth_nakshatra is supplied, also folds in the "
+        "Navtara Bal check. Tool name for agent registration: muhurat_activity_evaluate."
+    ),
+)
 def activity_evaluate_api(request: ActivityEvaluateRequest) -> dict:
     return evaluate_activity(
         request.datetime_local.isoformat() if request.datetime_local else None,
@@ -211,6 +352,7 @@ def activity_evaluate_api(request: ActivityEvaluateRequest) -> dict:
         request.activity,
         request.mode,
         request.strict_mode,
+        request.birth_nakshatra,
     )
 
 

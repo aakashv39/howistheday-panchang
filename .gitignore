@@ -20,3 +20,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Personal/reference material not meant for the public repo
+Panchang and Muhurat.docx

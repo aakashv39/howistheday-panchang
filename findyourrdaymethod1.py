@@ -241,7 +241,7 @@ def _to_datetime(v):
         return datetime.datetime.combine(v, datetime.time())
     if isinstance(v, str):
         try:
-            return datetime.datetime.fromisoformat(v)
+            return datetime.datetime.fromisoformat(v.strip())
         except ValueError:
             return None
     if isinstance(v, (int, float)):
@@ -308,6 +308,26 @@ def birth_nakshatra_from_dob(dob: datetime.date, longitude: float | None = None)
     return moon_nakshatra(moon_longitude(utc_dt))
 
 
+def birth_nakshatra_from_birth_datetime(birth_dt: datetime.datetime, longitude: float | None = None) -> str:
+    utc_dt = _local_to_utc(birth_dt, longitude)
+    return moon_nakshatra(moon_longitude(utc_dt))
+
+
+def _has_explicit_time_input(value: object, parsed_dt: datetime.datetime | None) -> bool:
+    if parsed_dt is None:
+        return False
+    if isinstance(value, str):
+        text = value.strip()
+        return ("T" in text) or (" " in text)
+    # For already-parsed datetime objects, treat non-midnight as explicit time.
+    return not (
+        parsed_dt.hour == 0
+        and parsed_dt.minute == 0
+        and parsed_dt.second == 0
+        and parsed_dt.microsecond == 0
+    )
+
+
 def current_moon_nakshatra(today: datetime.datetime, longitude: float | None = None) -> str:
     utc_dt = _local_to_utc(today, longitude)
     return moon_nakshatra(moon_longitude(utc_dt))
@@ -343,12 +363,13 @@ def parse_tithi_option(option: str) -> int:
 def calculate_prediction(
     birth_date: object,
     birth_nakshatra: str,
+    birth_place: str | None,
     place: str,
     today_date: object,
     use_birth_nak: str,
     latitude: float | None = None,
     longitude: float | None = None,
-) -> str:
+) -> dict:
     birth_dt = _to_datetime(birth_date)
     today_dt = _to_datetime(today_date) or datetime.datetime.now()
 
@@ -357,10 +378,16 @@ def calculate_prediction(
 
     if use_birth_nak == "No":
         if birth_dt is None:
-            return "Please provide a valid Date of Birth when DOB mode is selected."
-        birth_date_value = birth_dt.date()
-        birth_nak = birth_nakshatra_from_dob(birth_date_value, longitude)
-        birth_source = f"DOB -> {birth_nak}"
+            return {"result": "Please provide a valid Date of Birth when DOB mode is selected.", "details": None}
+        if not _has_explicit_time_input(birth_date, birth_dt):
+            return {"result": "Please provide Date of Birth with time when DOB mode is selected.", "details": None}
+        birth_place_text = (birth_place or "").strip()
+        if not birth_place_text:
+            return {"result": "Please provide Birth Place when DOB mode is selected.", "details": None}
+
+        _, birth_lon = _get_location(birth_place_text)
+        birth_nak = birth_nakshatra_from_birth_datetime(birth_dt, birth_lon)
+        birth_source = f"DOB+Time+BirthPlace ({birth_place_text}) -> {birth_nak}"
     else:
         birth_nak = birth_nakshatra
         birth_source = f"Selected birth nakshatra: {birth_nak}"
@@ -377,18 +404,20 @@ def calculate_prediction(
         remainder = 9
 
     interpretation = RESULTS[remainder]
-    return (
-        f"Birth input: {birth_source}\n"
-        f"Current place: {place}\n"
-        f"Longitude: {longitude}\n"
-        f"Today's Moon Nakshatra: {current_moon}\n"
-        f"Today's Tithi: {tithi_choice}\n"
-        f"Result number: {remainder}\n"
-        f"Interpretation: {interpretation}\n\n"
-        f"Details:\n"
-        f"- Nakshatra count from birth NK to today Moon NK: {nak_count}\n"
-        f"- Weekday number (Sunday=1): {day_num}\n"
-        f"- Tithi number: {tithi_num}\n"
-        f"- Raw total: {total} (x4 = {total * 4})\n"
-        f"- Final remainder (1-9): {remainder}"
-    )
+    return {
+        "result": interpretation,
+        "details": {
+            "birth_source": birth_source,
+            "birth_nakshatra": birth_nak,
+            "current_place": place,
+            "longitude": longitude,
+            "current_moon_nakshatra": current_moon,
+            "today_tithi": tithi_choice,
+            "nakshatra_count": nak_count,
+            "weekday_number": day_num,
+            "tithi_number": tithi_num,
+            "raw_total": total,
+            "raw_total_x4": total * 4,
+            "result_number": remainder,
+        },
+    }

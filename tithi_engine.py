@@ -34,6 +34,17 @@ SHUBH_TITHI_BASE = {2, 3, 5, 7, 10, 11}
 ALWAYS_REJECT_BASE = {4, 8, 9, 14}
 EDUCATION_AVOID_BASE_BOTH = {1, 7, 8, 9, 13, 14, 15}
 
+# Tithi (base 1-15, paksha-independent per source guidance) -> forbidden lagna rashi names.
+TITHI_LAGNA_AVOID: dict[int, set[str]] = {
+    1: {"Tula", "Makara"},
+    3: {"Simha", "Makara"},
+    5: {"Mithuna", "Kanya"},
+    7: {"Karka", "Dhanu"},
+    9: {"Karka", "Simha"},
+    11: {"Dhanu", "Meena"},
+    13: {"Vrishabha", "Meena"},
+}
+
 
 def _normalize_activity(activity: str | None) -> str:
     if not activity:
@@ -50,6 +61,29 @@ def _approx_gati_elapsed(snapshot: dict) -> float:
     delta = _tithi_angle_delta(snapshot)
     in_tithi_degrees = delta % 12.0
     return (in_tithi_degrees / 12.0) * 60.0
+
+
+def _count_tithi_endings_in_day(
+    local_date: datetime.date,
+    place: str,
+    latitude: float | None,
+    longitude: float | None,
+    timezone_offset_hours: float | None,
+) -> int:
+    # Sparse same-day sampling to approximate how many tithi transitions occur
+    # within the local weekday. A tithi lasts at minimum ~19-20 hours, so 4-hour
+    # steps reliably catch transitions without needing a fine-grained boundary
+    # search (same approximation tolerance as the gati-elapsed helpers above).
+    seen: list[int] = []
+    for hour in range(0, 24, 4):
+        dt = datetime.datetime.combine(local_date, datetime.time(hour, 0))
+        snap = asdict(
+            build_panchang_snapshot(dt.isoformat(), place, latitude, longitude, timezone_offset_hours, "exact_time")
+        )
+        tithi = int(snap["tithi_1_30"])
+        if not seen or seen[-1] != tithi:
+            seen.append(tithi)
+    return max(0, len(seen) - 1)
 
 
 def _sunrise_tithi_for_date(
@@ -221,6 +255,57 @@ def evaluate_tithi(
                 }
             )
 
+    # Rule 7: Sukshma (sub-)tithi refinement. Doesn't reject on its own; it
+    # adjusts confidence in the main tithi's classification, per source guidance.
+    sukshma_tithi = int(snapshot["sukshma_tithi_1_15"])
+    main_tithi_shubh = base_tithi in SHUBH_TITHI_BASE
+    sukshma_shubh = sukshma_tithi in SHUBH_TITHI_BASE
+    if main_tithi_shubh and sukshma_shubh:
+        supporting_signals.append(
+            {
+                "rule_id": "SUKSHMA_TITHI_ALIGNED",
+                "message": "Sukshma (sub-)tithi is also favorable, increasing likelihood of success.",
+                "context": {"base_tithi": base_tithi, "sukshma_tithi_1_15": sukshma_tithi},
+            }
+        )
+    elif main_tithi_shubh and not sukshma_shubh:
+        warnings.append(
+            {
+                "rule_id": "SUKSHMA_TITHI_MISALIGNED",
+                "severity": "warning",
+                "message": "Main tithi is favorable but the current sukshma (sub-)tithi is not; success probability may be reduced.",
+                "context": {"base_tithi": base_tithi, "sukshma_tithi_1_15": sukshma_tithi},
+            }
+        )
+
+    # Rule 8: Avam (2 tithi endings) / Tristrik (3 tithi endings) dosha within one weekday.
+    if not reasons:
+        local_date = local_source.date()
+        tithi_endings = _count_tithi_endings_in_day(local_date, place, latitude, longitude, timezone_offset_hours)
+        if tithi_endings in {2, 3}:
+            dosha_name = "Avam" if tithi_endings == 2 else "Tristrik"
+            warnings.append(
+                {
+                    "rule_id": "AVAM_TRISTRIK_DOSHA",
+                    "severity": "warning",
+                    "message": f"{dosha_name} tithi dosha detected: {tithi_endings} tithi(s) end within this weekday.",
+                    "context": {"tithi_endings_approx": tithi_endings, "dosha_name": dosha_name},
+                }
+            )
+
+    # Rule 9: Tithi-Lagna avoidance pairs.
+    lagna_rashi_name = snapshot.get("lagna_rashi_name")
+    forbidden_lagnas = TITHI_LAGNA_AVOID.get(base_tithi)
+    if lagna_rashi_name and forbidden_lagnas and lagna_rashi_name in forbidden_lagnas:
+        warnings.append(
+            {
+                "rule_id": "TITHI_LAGNA_AVOID",
+                "severity": "warning",
+                "message": f"Current lagna ({lagna_rashi_name}) is avoided in combination with this tithi.",
+                "context": {"base_tithi": base_tithi, "lagna_rashi_name": lagna_rashi_name},
+            }
+        )
+
     # Positive support signal.
     if base_tithi in SHUBH_TITHI_BASE or (paksha == "Shukla" and base_tithi in {13, 15}) or (paksha == "Krishna" and base_tithi in {1, 10}):
         supporting_signals.append(
@@ -253,5 +338,6 @@ def evaluate_tithi(
         "notes": [
             "rejection-first logic applied",
             "paksha-randra elapsed gati uses angular approximation",
+            "avam/tristrik tithi-ending count uses 4-hour same-day sampling, an approximation rather than an exact boundary search",
         ],
     }

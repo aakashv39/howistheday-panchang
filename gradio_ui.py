@@ -140,22 +140,71 @@ def call_api(path, payload):
         return f"Error calling {url}: {e}"
 
 
-def run_method1(birth_date, birth_nakshatra, birth_place, place, lat, lon, today_date, use_birth_nak, use_now):
-    t = datetime.now().isoformat() if use_now else today_date
-    payload = _make_payload(birth_date, birth_nakshatra, birth_place, place, lat, lon, t, use_birth_nak)
-    return call_api("/api/panchang", payload)
+_WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 
-def run_method2(birth_date, birth_nakshatra, birth_place, place, lat, lon, today_date, use_birth_nak, use_now):
-    t = datetime.now().isoformat() if use_now else today_date
-    payload = _make_payload(birth_date, birth_nakshatra, birth_place, place, lat, lon, t, use_birth_nak)
-    return call_api("/api/panchang/method2", payload)
+def _explain_numerology_details(details: dict) -> str:
+    weekday_name = _WEEKDAY_NAMES[details["weekday_number"] - 1]
+    lines = [
+        f"Today is {weekday_name}, Moon is in {details['current_moon_nakshatra']} nakshatra, Tithi: {details['today_tithi']}.",
+        f"Nakshatra count from birth nakshatra to today's Moon nakshatra: {details['nakshatra_count']}.",
+    ]
+    if "sun_moon_angle" in details:
+        lines.append(f"Sun-Moon angle: {details['sun_moon_angle']} degrees (bucket {details['sun_moon_bucket']}).")
+    lines.append(f"Calculation total {details['raw_total']} reduces to result number {details['result_number']}.")
+    lines.append(f"Birth reference used: {details['birth_source']}.")
+    return "\n".join(lines)
 
 
-def run_method3(birth_date, birth_nakshatra, birth_place, today_date, use_birth_nak, use_now):
-    t = datetime.now().isoformat() if use_now else today_date
-    payload = _make_payload(birth_date, birth_nakshatra, birth_place, "", None, None, t, use_birth_nak)
-    return call_api("/api/panchang/method3", payload)
+def _explain_navtara_details(details: dict) -> str:
+    return "\n".join(
+        [
+            f"Today is Moon in {details['current_moon_nakshatra']} nakshatra ({details['current_moon_nakshatra_star_lord']}), Tithi: {details['today_tithi']}.",
+            f"Navtara position {details['navtara_position']} of 9 (cycle {details['cycle']} of 3): "
+            f"{details['tara_name']} ({details['tara_hindi_name']}) - {details['tara_nature']}.",
+            f"Birth reference used: {details['birth_source']} ({details['birth_nakshatra_star_lord']}).",
+        ]
+    )
+
+
+def call_api_with_explanation(path, payload, explain_fn):
+    # For endpoints that return {"result": ..., "details": ...}: the UI shows
+    # the short result plus a human-readable explanation built from details,
+    # rather than the raw details JSON.
+    url = API_BASE + path
+    try:
+        resp = requests.post(url, json=payload, timeout=10)
+        try:
+            data = resp.json()
+        except Exception:
+            return f"HTTP {resp.status_code}: {resp.text}"
+        result = data.get("result", "(no result field returned)")
+        details = data.get("details")
+        if not details:
+            return result
+        try:
+            explanation = explain_fn(details)
+        except Exception:
+            explanation = ""
+        return f"{result}\n\n{explanation}" if explanation else result
+    except Exception as e:
+        return f"Error calling {url}: {e}"
+
+
+def run_day_predictions(birth_date, birth_nakshatra, birth_place, place, lat, lon, today_date, use_birth_nak):
+    if use_birth_nak == "No":
+        if not str(birth_date or "").strip():
+            msg = "Date of Birth is required when birth nakshatra is set to No."
+            return msg, msg, msg
+        if not str(birth_place or "").strip():
+            msg = "Birth Place is required when birth nakshatra is set to No."
+            return msg, msg, msg
+
+    payload = _make_payload(birth_date, birth_nakshatra, birth_place, place, lat, lon, today_date, use_birth_nak)
+    result1 = call_api_with_explanation("/api/panchang", payload, _explain_numerology_details)
+    result2 = call_api_with_explanation("/api/panchang/method2", payload, _explain_numerology_details)
+    result3 = call_api_with_explanation("/api/panchang/method3", payload, _explain_navtara_details)
+    return result1, result2, result3
 
 
 def run_panchang_snapshot(place, lat, lon, datetime_local, timezone_offset_hours, mode, use_now):
@@ -227,6 +276,33 @@ def run_yoga_evaluate(place, lat, lon, datetime_local, timezone_offset_hours, ac
     return call_api("/api/muhurat/yoga-evaluate", payload)
 
 
+def run_karana_evaluate(place, lat, lon, datetime_local, timezone_offset_hours, activity, mode, use_now):
+    dt = datetime.now().isoformat() if use_now else datetime_local
+    payload = {
+        "datetime_local": dt,
+        "place": place or "",
+        "latitude": lat,
+        "longitude": lon,
+        "timezone_offset_hours": timezone_offset_hours,
+        "activity": activity or "general",
+        "mode": mode,
+    }
+    return call_api("/api/muhurat/karana-evaluate", payload)
+
+
+def run_hora_evaluate(place, lat, lon, datetime_local, timezone_offset_hours, activity, use_now):
+    dt = datetime.now().isoformat() if use_now else datetime_local
+    payload = {
+        "datetime_local": dt,
+        "place": place or "",
+        "latitude": lat,
+        "longitude": lon,
+        "timezone_offset_hours": timezone_offset_hours,
+        "activity": activity or "general",
+    }
+    return call_api("/api/muhurat/hora-evaluate", payload)
+
+
 def run_activity_evaluate(place, lat, lon, datetime_local, timezone_offset_hours, activity, mode, strict_mode, use_now):
     dt = datetime.now().isoformat() if use_now else datetime_local
     payload = {
@@ -250,32 +326,34 @@ def build_ui():
     with gr.Blocks(title="Panchang Method Tester") as demo:
         gr.Markdown("# Panchang API Tester — Methods + Panchang Snapshot")
         with gr.Tabs():
-            with gr.TabItem("Method 1"):
+            with gr.TabItem("Day Prediction"):
+                gr.Markdown("### Personal day prediction — runs Method 1, Method 2, and Navtara Chakra together")
                 know_birth_nak = gr.Radio(
                     choices=["Yes", "No"],
                     value="Yes",
                     label="Do you know your birth nakshatra?",
                 )
                 birth_nak = gr.Dropdown(choices=f1.NAKSHATRAS, label="Birth Nakshatra", value=f1.NAKSHATRAS[0], visible=True)
-                birth_date = gr.Textbox(label="Birth Date (DOB)", placeholder="YYYY-MM-DD or ISO datetime", visible=False)
+                birth_date = gr.DateTime(label="Birth Date (DOB)", type="string", include_time=True, visible=False)
                 birth_place = gr.Textbox(label="Birth Place", placeholder="Birth location for accurate calculation", visible=False)
-                
+
                 with gr.Row():
                     place = gr.Textbox(label="Current Place", scale=3, placeholder="e.g. Mumbai, India | London, UK")
                     lookup_btn = gr.Button("📍 Lookup", variant="secondary", scale=1)
-                
+
                 geo_status = gr.Textbox(label="Geocoding Status", interactive=False, lines=1)
-                
+
                 with gr.Row():
                     lat = gr.Number(value=19.0760, label="Current Latitude")
                     lon = gr.Number(value=72.8777, label="Current Longitude")
-                
+
+                today_date = gr.DateTime(value="now", label="Today (date/time)", type="string", include_time=True)
+                run_all = gr.Button("Run All 3", variant="primary")
+
                 with gr.Row():
-                    today_date = gr.Textbox(value=datetime.now().isoformat(), label="Today (date/time)", scale=4)
-                    now_btn = gr.Button("🕐 Now", variant="secondary", scale=1)
-                use_now1 = gr.Checkbox(value=True, label="⏰ Always use current time when running")
-                run1 = gr.Button("Run Method 1")
-                output1 = gr.Textbox(label="Response", lines=20)
+                    output1 = gr.Textbox(label="Method 1 Result", lines=9)
+                    output2 = gr.Textbox(label="Method 2 Result", lines=9)
+                    output3 = gr.Textbox(label="Navtara Chakra Result", lines=9)
 
                 def update_visibility(know):
                     return (
@@ -289,125 +367,24 @@ def build_ui():
                     inputs=[know_birth_nak],
                     outputs=[birth_nak, birth_date, birth_place],
                 )
-                
+
                 lookup_btn.click(
                     lookup_current_place,
                     inputs=[place],
                     outputs=[lat, lon, geo_status],
                 )
-                
+
                 place.submit(
                     lookup_current_place,
                     inputs=[place],
                     outputs=[lat, lon, geo_status],
                 )
 
-                run1.click(
-                    run_method1,
-                    inputs=[birth_date, birth_nak, birth_place, place, lat, lon, today_date, know_birth_nak, use_now1],
-                    outputs=[output1],
+                run_all.click(
+                    run_day_predictions,
+                    inputs=[birth_date, birth_nak, birth_place, place, lat, lon, today_date, know_birth_nak],
+                    outputs=[output1, output2, output3],
                 )
-
-                now_btn.click(get_now, outputs=[today_date])
-
-            with gr.TabItem("Method 2"):
-                know_birth_nak2 = gr.Radio(
-                    choices=["Yes", "No"],
-                    value="Yes",
-                    label="Do you know your birth nakshatra?",
-                )
-                birth_nak2 = gr.Dropdown(choices=f1.NAKSHATRAS, label="Birth Nakshatra", value=f1.NAKSHATRAS[0], visible=True)
-                birth_date2 = gr.Textbox(label="Birth Date (DOB)", placeholder="YYYY-MM-DD or ISO datetime", visible=False)
-                birth_place2 = gr.Textbox(label="Birth Place", placeholder="Birth location for accurate calculation", visible=False)
-                
-                with gr.Row():
-                    place2 = gr.Textbox(label="Current Place", scale=3, placeholder="e.g. New York, USA | Tokyo, Japan")
-                    lookup_btn2 = gr.Button("📍 Lookup", variant="secondary", scale=1)
-                
-                geo_status2 = gr.Textbox(label="Geocoding Status", interactive=False, lines=1)
-                
-                with gr.Row():
-                    lat2 = gr.Number(value=19.0760, label="Current Latitude")
-                    lon2 = gr.Number(value=72.8777, label="Current Longitude")
-                
-                with gr.Row():
-                    today_date2 = gr.Textbox(value=datetime.now().isoformat(), label="Today (date/time)", scale=4)
-                    now_btn2 = gr.Button("🕐 Now", variant="secondary", scale=1)
-                use_now2 = gr.Checkbox(value=True, label="⏰ Always use current time when running")
-                run2 = gr.Button("Run Method 2")
-                output2 = gr.Textbox(label="Response", lines=20)
-
-                def update_visibility2(know):
-                    return (
-                        gr.update(visible=know == "Yes"),
-                        gr.update(visible=know == "No"),
-                        gr.update(visible=know == "No"),
-                    )
-
-                know_birth_nak2.change(
-                    update_visibility2,
-                    inputs=[know_birth_nak2],
-                    outputs=[birth_nak2, birth_date2, birth_place2],
-                )
-                
-                lookup_btn2.click(
-                    lookup_current_place,
-                    inputs=[place2],
-                    outputs=[lat2, lon2, geo_status2],
-                )
-                
-                place2.submit(
-                    lookup_current_place,
-                    inputs=[place2],
-                    outputs=[lat2, lon2, geo_status2],
-                )
-
-                run2.click(
-                    run_method2,
-                    inputs=[birth_date2, birth_nak2, birth_place2, place2, lat2, lon2, today_date2, know_birth_nak2, use_now2],
-                    outputs=[output2],
-                )
-
-                now_btn2.click(get_now, outputs=[today_date2])
-
-            with gr.TabItem("Method 3 — Navtara Chakra"):
-                gr.Markdown("### Navtara Chakra — 9-star cycle prediction based on birth nakshatra")
-                know_birth_nak3 = gr.Radio(
-                    choices=["Yes", "No"],
-                    value="Yes",
-                    label="Do you know your birth nakshatra?",
-                )
-                birth_nak3 = gr.Dropdown(choices=f1.NAKSHATRAS, label="Birth Nakshatra", value=f1.NAKSHATRAS[0], visible=True)
-                birth_date3 = gr.Textbox(label="Birth Date (DOB)", placeholder="YYYY-MM-DD or ISO datetime", visible=False)
-                birth_place3 = gr.Textbox(label="Birth Place", placeholder="Birth location", visible=False)
-
-                with gr.Row():
-                    today_date3 = gr.Textbox(value=datetime.now().isoformat(), label="Today (date/time)", scale=4)
-                    now_btn3 = gr.Button("🕐 Now", variant="secondary", scale=1)
-                use_now3 = gr.Checkbox(value=True, label="⏰ Always use current time when running")
-                run3 = gr.Button("Run Method 3 — Navtara Chakra", variant="primary")
-                output3 = gr.Textbox(label="Response", lines=20)
-
-                def update_visibility3(know):
-                    return (
-                        gr.update(visible=know == "Yes"),
-                        gr.update(visible=know == "No"),
-                        gr.update(visible=know == "No"),
-                    )
-
-                know_birth_nak3.change(
-                    update_visibility3,
-                    inputs=[know_birth_nak3],
-                    outputs=[birth_nak3, birth_date3, birth_place3],
-                )
-
-                run3.click(
-                    run_method3,
-                    inputs=[birth_date3, birth_nak3, birth_place3, today_date3, know_birth_nak3, use_now3],
-                    outputs=[output3],
-                )
-
-                now_btn3.click(get_now, outputs=[today_date3])
 
             with gr.TabItem("Panchang Snapshot"):
                 gr.Markdown("### Compute Panchang for any day/time and location")
@@ -656,6 +633,101 @@ def build_ui():
                     run_yoga_evaluate,
                     inputs=[place9, lat9, lon9, datetime9, tz9, activity9, mode9, use_now9],
                     outputs=[output9],
+                )
+
+            with gr.TabItem("Karana Evaluate"):
+                gr.Markdown("### Evaluate karana guidance for muhurat")
+
+                with gr.Row():
+                    place10 = gr.Textbox(label="Place", scale=3, placeholder="e.g. Pune, India")
+                    lookup_btn10 = gr.Button("📍 Lookup", variant="secondary", scale=1)
+
+                geo_status10 = gr.Textbox(label="Geocoding Status", interactive=False, lines=1)
+
+                with gr.Row():
+                    lat10 = gr.Number(value=18.5204, label="Latitude")
+                    lon10 = gr.Number(value=73.8567, label="Longitude")
+
+                with gr.Row():
+                    datetime10 = gr.Textbox(value=datetime.now().isoformat(), label="Local Date/Time", scale=4)
+                    now_btn10 = gr.Button("🕐 Now", variant="secondary", scale=1)
+
+                with gr.Row():
+                    tz10 = gr.Number(value=5.5, label="Timezone Offset Hours (optional)")
+                    activity10 = gr.Textbox(value="general", label="Activity")
+
+                mode10 = gr.Radio(
+                    choices=["sunrise_tithi", "exact_time"],
+                    value="sunrise_tithi",
+                    label="Evaluation Mode",
+                )
+                use_now10 = gr.Checkbox(value=True, label="⏰ Always use current time when running")
+                run10 = gr.Button("Run Karana Evaluate", variant="primary")
+                output10 = gr.Textbox(label="Response", lines=24)
+
+                lookup_btn10.click(
+                    lookup_current_place,
+                    inputs=[place10],
+                    outputs=[lat10, lon10, geo_status10],
+                )
+
+                place10.submit(
+                    lookup_current_place,
+                    inputs=[place10],
+                    outputs=[lat10, lon10, geo_status10],
+                )
+
+                now_btn10.click(get_now, outputs=[datetime10])
+
+                run10.click(
+                    run_karana_evaluate,
+                    inputs=[place10, lat10, lon10, datetime10, tz10, activity10, mode10, use_now10],
+                    outputs=[output10],
+                )
+
+            with gr.TabItem("Hora"):
+                gr.Markdown("### Look up the current planetary Hora (sub-day timing fallback)")
+
+                with gr.Row():
+                    place11 = gr.Textbox(label="Place", scale=3, placeholder="e.g. Bengaluru, India")
+                    lookup_btn11 = gr.Button("📍 Lookup", variant="secondary", scale=1)
+
+                geo_status11 = gr.Textbox(label="Geocoding Status", interactive=False, lines=1)
+
+                with gr.Row():
+                    lat11 = gr.Number(value=12.9716, label="Latitude")
+                    lon11 = gr.Number(value=77.5946, label="Longitude")
+
+                with gr.Row():
+                    datetime11 = gr.Textbox(value=datetime.now().isoformat(), label="Local Date/Time", scale=4)
+                    now_btn11 = gr.Button("🕐 Now", variant="secondary", scale=1)
+
+                with gr.Row():
+                    tz11 = gr.Number(value=5.5, label="Timezone Offset Hours (optional)")
+                    activity11 = gr.Textbox(value="general", label="Activity")
+
+                use_now11 = gr.Checkbox(value=True, label="⏰ Always use current time when running")
+                run11 = gr.Button("Run Hora Lookup", variant="primary")
+                output11 = gr.Textbox(label="Response", lines=24)
+
+                lookup_btn11.click(
+                    lookup_current_place,
+                    inputs=[place11],
+                    outputs=[lat11, lon11, geo_status11],
+                )
+
+                place11.submit(
+                    lookup_current_place,
+                    inputs=[place11],
+                    outputs=[lat11, lon11, geo_status11],
+                )
+
+                now_btn11.click(get_now, outputs=[datetime11])
+
+                run11.click(
+                    run_hora_evaluate,
+                    inputs=[place11, lat11, lon11, datetime11, tz11, activity11, use_now11],
+                    outputs=[output11],
                 )
 
             with gr.TabItem("Final Activity Verdict"):
