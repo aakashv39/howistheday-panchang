@@ -13,11 +13,16 @@ blocks   - Rahu Kaal, Yamaganda, Gulika; Dur Muhurtam, Kulik, Kaal Vela, Yamghan
            nakshatra gandanta; paksha-randra; nindit tithi+nakshatra; masa-shunya
            tithi/nakshatra; Vish Ghati (Varjyam); bad yoga / yoga early gati;
            fixed karana; Badra in Mrityu lok or Badra Mukh; tithi+lagna pairs;
+           weekday + tithi + nakshatra to avoid; prishthodaya lagna; lagna lord
+           in trik / trishadaya (Session 10);
            Tara Bala / Chandrashtama when birth details are given.
 cautions - Tripushkar / Dwipushkar yoga; Moon panchak for travel (south);
            Badra in Swarga/Patala lok or Puchh; ashubh muhurta (Session 4 list);
-           Kharab rashi; inauspicious-nature yoga; weak Chandra Bala.
-bonuses  - Ravi yoga; hora of the planet that suits the work; shubh muhurta.
+           Kharab rashi; inauspicious-nature yoga; weak Chandra Bala; Kul / Akul
+           against conflict or settlement work.
+bonuses  - Ravi yoga; hora of the planet that suits the work; shubh muhurta;
+           Kul / Akul matching the work; lagna that suits the work (shirshodaya,
+           movable / fixed, element, male sign, benefics in kendra/trikona, ...).
 
 Consecutive clean steps are merged into windows of at least one gati (24 min).
 """
@@ -27,6 +32,7 @@ import datetime
 import astro_time
 import findyourrdaymethod1 as f1
 import kaal_engine
+import lagna_rules
 import special_rules as sr
 from hora_engine import _recommended_planet_for_activity
 from karana_engine import KARANA_RULES, badra_position
@@ -62,6 +68,7 @@ from tithi_engine import (
 from yoga_engine import YOGA_RULES
 
 STEP_MINUTES = 6
+VARA_ENGLISH = {1: "Sunday", 2: "Monday", 3: "Tuesday", 4: "Wednesday", 5: "Thursday", 6: "Friday", 7: "Saturday"}
 MIN_WINDOW_MINUTES = 24  # one gati
 NAK_SPAN = 360.0 / 27.0
 
@@ -169,11 +176,26 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict) 
     elif karana["category"] == "fixed" and not any(k in ctx["activity"] for k in (karana["narrow_use"] or set())):
         blocks.append(f"{karana_name} karana")
 
-    lagna_avoid = TITHI_LAGNA_AVOID.get(base)
-    if lagna_avoid:
-        _idx, lagna_name, _notes = _compute_lagna_rashi(f1._utc_julian_day(utc_dt), ctx["latitude"], ctx["longitude"])
-        if lagna_name in lagna_avoid:
+    combo = sr.vara_tithi_nakshatra(ctx["vara"], base, nak_name)
+    if combo:
+        blocks.append(f"{VARA_ENGLISH[ctx['vara']]} + {tithi_name} + {nak_name}")
+    kul_bonus, kul_caution = sr.kul_akul_effect(sr.kul_akul(ctx["vara"], base, moon), ctx["activity"])
+    if kul_bonus:
+        bonuses.append(kul_bonus)
+    if kul_caution:
+        cautions.append(kul_caution)
+
+    jd = f1._utc_julian_day(utc_dt)
+    lagna_idx, lagna_name, _notes = _compute_lagna_rashi(jd, ctx["latitude"], ctx["longitude"])
+    if lagna_idx:
+        lagna_avoid = TITHI_LAGNA_AVOID.get(base)
+        if lagna_avoid and lagna_name in lagna_avoid:
             blocks.append(f"{lagna_name} lagna with {tithi_name}")
+        moon_strong = 11 <= tithi_1_30 <= 20          # paksha-bali Moon: L4
+        lb, lc, lbon = lagna_rules.evaluate(lagna_idx, lagna_rules.positions(jd), ctx["activity"], moon_strong)
+        blocks.extend(lb)
+        cautions.extend(lc)
+        bonuses.extend(lbon)
 
     birth = ctx.get("birth")
     if birth:
@@ -284,9 +306,11 @@ def find_windows(
         n = len(w["samples"])
         hora_hits = sum(1 for s in w["samples"] if any(b.endswith(" hora") for b in s["bonuses"]))
         shubh_hits = sum(1 for s in w["samples"] if "Shubh muhurta" in s["bonuses"])
+        extra = sum(len([b for b in s["bonuses"] if not b.endswith(" hora") and b != "Shubh muhurta"]) for s in w["samples"])
         cautions = sorted({c for s in w["samples"] for c in s["cautions"]})
         good_points = sorted({b for s in w["samples"] for b in s["bonuses"]})
-        score = (80 if w["status"] == "good" else 55) + 10 * hora_hits / n + 10 * shubh_hits / n + min(10, minutes / 12)
+        score = ((80 if w["status"] == "good" else 55) + 10 * hora_hits / n + 10 * shubh_hits / n
+                 + min(10, 2 * extra / n) + min(10, minutes / 12))
         results.append({
             "start": w["start"].isoformat(timespec="minutes"),
             "end": end.isoformat(timespec="minutes"),

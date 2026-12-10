@@ -108,6 +108,17 @@ def _special_messages(special: dict, activity: str) -> tuple[list[str], list[str
         notes.append(f"{baan['name']} panchak today: avoid {baan['avoid']}.")
     if special["moon_panchak"]:
         notes.append("Moon panchak: avoid cremation work and travel towards the south.")
+    combo = special.get("vara_tithi_nakshatra")
+    if combo:  # whole day when it holds at sunrise: V2
+        extra = f", above all {combo['especially']}" if combo["especially"] else ""
+        rejects.append(f"Weekday with tithi {combo['tithi_base']} and {combo['nakshatra']} nakshatra: "
+                       f"avoid the day for good work{extra}.")
+    kul = special.get("kul_akul")
+    if kul:
+        bonus, caution = sr.kul_akul_effect(kul, activity)
+        if bonus or caution:
+            notes.append(f"{bonus or caution} (weekday {kul['vara']}, tithi {kul['tithi']}, "
+                         f"nakshatra {kul['nakshatra']}).")
     intraday = bool(sm["aadal"] or sm["vidal"] or special["moon_nakshatra_avoided"])
     return rejects, notes, intraday
 

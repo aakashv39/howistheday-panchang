@@ -11,6 +11,26 @@ Each choice is listed below with where it lives in the code.
 
 When an item is answered, update its status here, change the code if needed and add a test in `tests/`.
 
+## End of Session 10 (added 10 Dec 2026, second update)
+
+| # | Topic | What the notes say | What the engine does | Code | Status |
+|---|---|---|---|---|---|
+| V1 | Weekday + tithi + nakshatra: paksha | "Sunday mein Panchami thithi aur Hasta nakshtra ho to avoid the day" (and six more). No paksha given. | Applies in **both pakshas** (Shukla and Krishna Panchami, etc.), and only when **all three** meet. | `special_rules.VARA_TITHI_NAKSHATRA` | Open |
+| V2 | Weekday + tithi + nakshatra: whole day or part | "avoid the day for good work". | If all three hold **at sunrise**, the whole day is rejected. If they meet later in the day, only those moments are blocked. | `muhurat_search._special_messages`, `muhurat_window._instant` | Open |
+| V3 | Weekday + tithi + nakshatra: named work | Tuesday "specifically grah pravesh", Thursday "specifically for marriage", Saturday "avoid travel". | Avoided for **all good work**; the named work is mentioned in the reason ("above all marriage"). | `special_rules.VARA_TITHI_NAKSHATRA` | Open |
+| K1 | Kul / Akul / Kulakul table | Only in an image; the notes say "go through again and write if image is not clear". | Read as: weekday Kul Tue, Fri; Akul Sun, Mon, Thu, Sat; Kulakul Wed. Tithi Kul 4, 8, 12, 14; Akul 1, 3, 5, … 15; Kulakul 2, 6, 10. Nakshatra Kul Ashwini, Krittika, Mrigashira, Pushya, Magha, the 3 Purvas, Chitra, Vishakha, Jyeshtha, Shravana; Akul Bharani, Rohini, Punarvasu, Ashlesha, the 3 Uttaras, Hasta, Swati, Anuradha, Dhanishta, Revati; Kulakul Ardra, Mula, Shatabhisha, Abhijit (28 in all, each once). "Sat" under Akul may be crossed out. | `special_rules.KUL_*` | Open |
+| K2 | Kul / Akul: tithi in both pakshas, Amavasya | Tithi numbers only. | Uses the tithi number within the paksha (1–15) for both pakshas; **Amavasya counts as 15 (Akul)**. | `special_rules.kul_akul` | Open |
+| K3 | Kul / Akul: how to use it | "Work" row: Kul – conflict, court case, protest, war, fight; Akul – fight: success, victory; Kulakul – compromise, settlement, peace. | Never blocks. For conflict / legal / competition work: **Akul = bonus** ("success, victory"), **Kulakul = caution** ("ends in compromise"). For settlement / compromise / peace work: **Kulakul = bonus**, **Kul = caution** ("leads to conflict"). Other work: shown only. | `special_rules.kul_akul_effect` | Open |
+| K4 | Kul / Akul of the day | Weekday, tithi and nakshatra may fall in different groups. | The group shared by **at least 2 of the 3** decides; otherwise "Mixed" (no effect). | `special_rules.kul_akul` | Open |
+| L1 | Prishthodaya lagna | "Pristhudya (9, 10, 1, 2, 4) rashi avoids in lagan." | **Blocks** those moments. On a typical day this removes about 40% of the daytime; 16 of 24 Dec–Feb dates in Jammu still have a window. | `lagna_rules.evaluate` | Open |
+| L2 | Shirshodaya lagna | "Choose shirshodaya (5, 6, 7, 8, 3, 11) rashi for success." | A **bonus** (raises the window's score), not a requirement. | `lagna_rules.evaluate` | Open |
+| L3 | Meena (Pisces) lagna | In neither list. | Treated as **ubhayodaya**: neither blocked nor a bonus. | `lagna_rules.PRISHTHODAYA` | Open |
+| L4 | "Pakshbali moon" | Venus, Jupiter and a paksha-bali Moon in kendra or trikona are good. | Paksha-bali = tithi strength **uttam** from the notes (Shukla 11 to Krishna 5). | `muhurat_window._instant` | Open |
+| L5 | Which work is "moving", "lasting", "male / action", or fits an element | Examples only: travel; marriage, griha pravesh, job; weapons, fights, construction, management; business; research, creative, machines; liquids, money, stock market. | Matched by words in the activity (lists in `lagna_rules.py`). Each match is a **bonus** only. "Vice versa" for female signs is **not applied** (no list of female work). | `lagna_rules.MOVING_WORK`, `LASTING_WORK`, `MALE_WORK`, `ELEMENT_WORK` | Open |
+| L6 | Deepawali puja lagna | "hamesha fixed lagan … taurus rashi". | Vrishabha lagna is a **bonus** for Deepawali / Lakshmi puja; other lagnas are not blocked for it. | `lagna_rules.evaluate` | Open |
+| L7 | Lagna lord | "Lagnesh trik or trishadaya mein nhi hona chaiye." | **Blocks** moments when the lagna lord is in house 3, 6, 8, 11 or 12 (whole-sign houses from the lagna). | `lagna_rules.evaluate` | Open |
+| L8 | Malefics | "Malefics trishadaya mein hai or trik mein ho to aacha hai." "Lagan … shubh ghar aur shubh planet se connected hone chaiye." | A bonus only when **all** of Sun, Mars, Saturn, Rahu and Ketu are in 3, 6, 8, 11 or 12 (rare). The general "connected to good houses and planets" line is not applied separately. | `lagna_rules.evaluate` | Open |
+
 ## Sessions 9–10 (added 10 Dec 2026)
 
 | # | Topic | What the notes say | What the engine does | Code | Status |

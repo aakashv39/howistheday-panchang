@@ -12,6 +12,7 @@ import datetime
 import astro_time
 import findyourrdaymethod1 as f1
 import kaal_engine
+import lagna_rules
 import special_rules as sr
 from karana_engine import (
     BADRA_DIRECTION,
@@ -36,6 +37,7 @@ from panchang_calculator import (
     RASHI_NAMES,
     VARA_NAMES,
     _compute_karana,
+    _compute_lagna_rashi,
     _compute_sunrise_sunset_local,
     _compute_sukshma_tithi,
     _compute_tithi,
@@ -68,9 +70,17 @@ def _elements(kind: str, start_local: datetime.datetime, end_local: datetime.dat
 SPAN_STEP = datetime.timedelta(minutes=5)
 
 
-def _special_spans(sunrise: datetime.datetime, next_rise: datetime.datetime, tz: float, vara: int) -> dict:
-    """Spans (sunrise -> next sunrise) of the Session 10 yogas and Moon panchak, sampled every 5 min."""
-    found: dict[str, list[dict]] = {"sun_moon_yoga": [], "pushkar_yoga": [], "moon_panchak": []}
+def _lagna_sign(utc: datetime.datetime, latitude: float, longitude: float) -> int | None:
+    idx, _name, _notes = _compute_lagna_rashi(f1._utc_julian_day(utc), latitude, longitude)
+    return idx
+
+
+def _special_spans(sunrise: datetime.datetime, next_rise: datetime.datetime, tz: float, vara: int,
+                   latitude: float, longitude: float) -> dict:
+    """Spans (sunrise -> next sunrise) of the Session 10 yogas, Moon panchak, the weekday +
+    tithi + nakshatra combination and the lagna, sampled every 5 min."""
+    found: dict[str, list[dict]] = {"sun_moon_yoga": [], "pushkar_yoga": [], "moon_panchak": [],
+                                    "vara_tithi_nakshatra": [], "lagnas": []}
     t = sunrise
     while t < next_rise:
         sun, moon = astro_time.sun_moon(astro_time.to_utc(t, tz))
@@ -82,6 +92,8 @@ def _special_spans(sunrise: datetime.datetime, next_rise: datetime.datetime, tz:
             "sun_moon_yoga": sm["name"] and {"name": sm["name"], "count_from_sun": sm["count_from_sun"]},
             "pushkar_yoga": sr.pushkar_yoga(vara, base, nak),
             "moon_panchak": sr.moon_panchak(moon) or None,
+            "vara_tithi_nakshatra": sr.vara_tithi_nakshatra(vara, base, nak),
+            "lagnas": _lagna_sign(astro_time.to_utc(t, tz), latitude, longitude),
         }
         end = min(t + SPAN_STEP, next_rise)
         for key, value in values.items():
@@ -99,6 +111,8 @@ def _special_spans(sunrise: datetime.datetime, next_rise: datetime.datetime, tz:
             item = dict(v) if isinstance(v, dict) else ({"name": v} if isinstance(v, str) else {})
             if key == "pushkar_yoga":
                 item["effect"] = sr.PUSHKAR_EFFECT[v]
+            if key == "lagnas":
+                item = lagna_rules.describe(v)
             item.update(start=_iso(sp["_start"]), end=_iso(sp["_end"]))
             items.append(item)
         out[key] = items
@@ -228,7 +242,8 @@ def build_day_details(
     baan = sr.baan_panchak(rise_sun, vara)
     special = {
         "holashtak": sr.is_holashtak(lunar["amanta"], rise_t30),
-        **_special_spans(sunrise, next_rise, tz, vara),
+        **_special_spans(sunrise, next_rise, tz, vara, latitude, longitude),
+        "kul_akul": sr.kul_akul(vara, _compute_tithi((rise_moon - rise_sun) % 360.0)[3], rise_moon),
         "baan_panchak": {k: v for k, v in baan.items() if k != "keywords"} if baan else None,
         "grahan_nakshatras": sr.grahan_nakshatras(date_value),
         "malefic_nakshatras": sr.malefic_nakshatras(date_value),

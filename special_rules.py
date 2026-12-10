@@ -6,7 +6,9 @@ Session 9:  Panchak - Moon panchak (Moon in Aquarius/Pisces) and Surya (Baan)
 Session 10: Holashtak (Phalgun Shukla 8 to Purnima); Aadal, Vidal and Ravi yoga
             (Moon's nakshatra counted from the Sun's, 28 nakshatras with Abhijit);
             Tripushkar / Dwipushkar yoga; eclipse (grahan) nakshatra avoided for
-            6 months; nakshatras holding (or about to receive) a malefic planet.
+            6 months; nakshatras holding (or about to receive) a malefic planet;
+            weekday + tithi + nakshatra days to avoid; Kul / Akul / Kulakul.
+            (The lagna rules of Session 10 are in lagna_rules.py.)
             (Kulik, Kaal Vela, Yamghant and Kantak are time periods: kaal_engine.)
 
 Everything works from the same sidereal (Lahiri) positions as the rest of the engine.
@@ -141,6 +143,77 @@ def activity_matches(activity_text: str, keywords) -> bool:
     return any(k in text for k in keywords)
 
 
+# ── Weekday + tithi + nakshatra to avoid (end of Session 10) ──────────────────
+# Sunday Panchami + Hasta, Monday Shashthi + Mrigashira, ... : avoid the day for good
+# work; some name the work to avoid most. Both pakshas: V1. Whole day vs moment: V2.
+VARA_TITHI_NAKSHATRA = {
+    1: (5, "Hasta", None),
+    2: (6, "Mrigashira", None),
+    3: (7, "Ashwini", "griha pravesh"),
+    4: (8, "Anuradha", None),
+    5: (9, "Pushya", "marriage"),
+    6: (10, "Revati", None),
+    7: (11, "Rohini", "travel"),
+}
+
+
+def vara_tithi_nakshatra(vara_1_7: int, tithi_base: int, nakshatra: str) -> dict | None:
+    """The weekday + tithi + nakshatra combination to avoid, if all three meet."""
+    tithi, nak, especially = VARA_TITHI_NAKSHATRA[vara_1_7]
+    if tithi_base == tithi and nakshatra == nak:
+        return {"tithi_base": tithi, "nakshatra": nak, "especially": especially}
+    return None
+
+
+# ── Kul / Akul / Kulakul (end of Session 10, image) ───────────────────────────
+# Weekday, tithi and nakshatra (28, with Abhijit) each fall in one group. The image's
+# "work" row: Kul - conflict, court case, protest, war, fight; Akul - fight: success,
+# victory; Kulakul - compromise, settlement, peace. How they are used: K1-K4.
+KUL_VARA = {3: "Kul", 6: "Kul", 1: "Akul", 2: "Akul", 5: "Akul", 7: "Akul", 4: "Kulakul"}
+KUL_TITHI = {4: "Kul", 8: "Kul", 12: "Kul", 14: "Kul", 2: "Kulakul", 6: "Kulakul", 10: "Kulakul"}
+KUL_NAKSHATRA = {
+    **dict.fromkeys(["Ashwini", "Krittika", "Mrigashira", "Pushya", "Magha", "Purva Phalguni",
+                     "Chitra", "Vishakha", "Jyeshtha", "Purva Ashadha", "Shravana",
+                     "Purva Bhadrapada"], "Kul"),
+    **dict.fromkeys(["Bharani", "Rohini", "Punarvasu", "Ashlesha", "Uttara Phalguni", "Hasta",
+                     "Swati", "Anuradha", "Uttara Ashadha", "Dhanishta", "Uttara Bhadrapada",
+                     "Revati"], "Akul"),
+    **dict.fromkeys(["Ardra", "Mula", "Shatabhisha", "Abhijit"], "Kulakul"),
+}
+CONFLICT_WORK = ("court", "legal", "case", "competition", "opponent", "victory", "war", "fight",
+                 "conflict", "military", "rally", "debate", "protest")
+SETTLEMENT_WORK = ("settle", "compromise", "peace", "reconcil", "treaty", "mediation")
+
+
+def kul_akul(vara_1_7: int, tithi_base: int, moon: float) -> dict:
+    """Group of the weekday, tithi and nakshatra, and the group most of them share."""
+    groups = {
+        "vara": KUL_VARA[vara_1_7],
+        "tithi": KUL_TITHI.get(tithi_base, "Akul"),        # odd tithis and 15: Akul (K2)
+        "nakshatra": KUL_NAKSHATRA[NAKSHATRAS_28[nakshatra28_index(moon)]],
+    }
+    values = list(groups.values())
+    best = max(set(values), key=values.count)
+    groups["overall"] = best if values.count(best) >= 2 else "Mixed"
+    return groups
+
+
+def kul_akul_effect(groups: dict, activity_text: str) -> tuple[str | None, str | None]:
+    """(bonus, caution) for conflict or settlement work: K3."""
+    overall = groups["overall"]
+    if activity_matches(activity_text, SETTLEMENT_WORK):
+        if overall == "Kulakul":
+            return "Kulakul: settlement and peace", None
+        if overall == "Kul":
+            return None, "Kul: leads to conflict"
+    elif activity_matches(activity_text, CONFLICT_WORK):
+        if overall == "Akul":
+            return "Akul: success, victory", None
+        if overall == "Kulakul":
+            return None, "Kulakul: ends in compromise"
+    return None, None
+
+
 # ── Eclipse (grahan) nakshatras, avoided for 6 months ─────────────────────────
 # All eclipses worldwide, visibility not checked: see S10-7.
 GRAHAN_AVOID_DAYS = 183
@@ -253,4 +326,6 @@ def day_summary(day: datetime.date, vara_1_7: int, sun: float, moon: float,
         "grahan_nakshatras": grahan_nakshatras(day),
         "malefic_nakshatras": malefic_nakshatras(day),
         "moon_nakshatra_avoided": avoided.get(nakshatra),
+        "vara_tithi_nakshatra": vara_tithi_nakshatra(vara_1_7, tithi_base, nakshatra),
+        "kul_akul": kul_akul(vara_1_7, tithi_base, moon),
     }
