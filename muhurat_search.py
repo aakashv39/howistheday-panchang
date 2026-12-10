@@ -11,10 +11,12 @@ by those is kept when a clean window exists later in the day.
 
 import datetime
 
+import astro_time
+import special_rules as sr
 from activity_engine import evaluate_activity
 from muhurat_window import find_windows
 from occasions import resolve_activity_text
-from panchang_calculator import _resolve_location
+from panchang_calculator import _compute_sunrise_sunset_local, _compute_tithi, _resolve_location
 
 MAX_SEARCH_DAYS = 120
 DEFAULT_MAX_RESULTS = 10
@@ -74,6 +76,42 @@ def _collect_reasons(day_result: dict) -> list[str]:
     return messages
 
 
+def _special_at_sunrise(date_value: datetime.date, latitude: float, longitude: float, tz: float) -> dict | None:
+    """Sessions 9-10 rules at sunrise (the day's ruling moment)."""
+    sunrise, _sunset, _notes = _compute_sunrise_sunset_local(date_value, latitude, longitude, tz)
+    if sunrise is None:
+        return None
+    rise_utc = astro_time.to_utc(sunrise.replace(tzinfo=None), tz)
+    sun, moon = astro_time.sun_moon(rise_utc)
+    t30, _name, _paksha, base = _compute_tithi((moon - sun) % 360.0)
+    return sr.day_summary(date_value, astro_time.vara_for_date(date_value), sun, moon, t30, base,
+                          astro_time.lunar_month(rise_utc)["amanta"])
+
+
+def _special_messages(special: dict, activity: str) -> tuple[list[str], list[str], bool]:
+    """(reject reasons, other notes, has an intraday dosha) from day_summary()."""
+    rejects: list[str] = []
+    notes: list[str] = []
+    if special["holashtak"]:
+        rejects.append("Holashtak (Phalgun Shukla 8 to Purnima): avoid all ceremonies.")
+    sm = special["sun_moon_yoga"]
+    if sm["ravi"]:
+        notes.append("Ravi yoga at sunrise: very favourable, any work can be done.")
+    elif sm["aadal"] or sm["vidal"]:
+        notes.append(f"{sm['name']} yoga at sunrise (Moon {sm['count_from_sun']} from the Sun's nakshatra): avoid good work.")
+    if special["moon_nakshatra_avoided"]:
+        notes.append(f"Moon's nakshatra is avoided: {special['moon_nakshatra_avoided']}.")
+    if special["pushkar_yoga"]:
+        notes.append(f"{special['pushkar_yoga']['name']} yoga: {special['pushkar_yoga']['effect']}")
+    baan = special["baan_panchak"]
+    if baan:
+        notes.append(f"{baan['name']} panchak today: avoid {baan['avoid']}.")
+    if special["moon_panchak"]:
+        notes.append("Moon panchak: avoid cremation work and travel towards the south.")
+    intraday = bool(sm["aadal"] or sm["vidal"] or special["moon_nakshatra_avoided"])
+    return rejects, notes, intraday
+
+
 def _evaluate_day(
     date_value: datetime.date,
     place: str,
@@ -103,12 +141,21 @@ def _evaluate_day(
     reasons = _collect_reasons(result)
     reason_ids = set(result.get("reason_ids", []))
 
+    special = _special_at_sunrise(date_value, latitude, longitude, timezone_offset_hours)
+    special_rejects, special_notes, special_intraday = (
+        _special_messages(special, activity) if special else ([], [], False))
+    reasons = special_rejects + reasons + special_notes
+    if special_rejects:
+        verdict = "reject"
+        reason_ids = set()  # whole-day rejection: no time window can save it
+        score = min(score, 20)
+
     windows: dict | None = None
     intraday_only = verdict == "reject" and reason_ids and reason_ids <= INTRADAY_RULE_IDS
-    if verdict != "reject" or intraday_only:
+    if (verdict != "reject" or intraday_only) and not special_rejects:
         windows = find_windows(date_value, latitude, longitude, timezone_offset_hours, activity, birth)
         if not windows["windows"]:
-            if intraday_only:
+            if intraday_only or special_intraday:
                 verdict = "reject"
             else:
                 verdict = "caution"
@@ -118,6 +165,12 @@ def _evaluate_day(
             verdict = "caution"
             score = max(0, score - 10)
             reasons.insert(0, "Good only in the time window shown; the sunrise period has a dosha.")
+        elif special_intraday:
+            verdict = "caution" if verdict == "allow" else verdict
+            score = max(0, score - 10)
+            reasons.insert(0, "Good only in the time window shown; part of the day has a dosha.")
+    if special and special["sun_moon_yoga"]["ravi"] and verdict != "reject":
+        score = min(100, score + 5)
 
     return {
         "date": date_value.isoformat(),

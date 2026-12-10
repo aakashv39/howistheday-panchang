@@ -4,6 +4,10 @@ Rahu Kaal, Yamaganda and Gulika split sunrise->sunset into 8 equal parts, with
 the part fixed by weekday. Gulika also falls at night (sunset->next sunrise in
 8 parts). The day and night are each split into 15 muhurtas, each ruled by a
 nakshatra ("when you have only one day", Session 4).
+
+Session 9 Dur Muhurtam and Session 10 Kulik / Kaal Vela / Yamghant / Kantak are
+whole day muhurtas (1/15 of sunrise->sunset, about 48 minutes), daytime only,
+except one Dur Muhurtam at night on Tuesday.
 """
 
 import datetime
@@ -16,7 +20,27 @@ RAHU_PART = {1: 8, 2: 2, 3: 7, 4: 5, 5: 6, 6: 4, 7: 3}
 YAMAGANDA_PART = {1: 5, 2: 4, 3: 3, 4: 2, 5: 1, 6: 7, 7: 6}
 GULIKA_DAY_PART = {1: 7, 2: 6, 3: 5, 4: 4, 5: 3, 6: 2, 7: 1}
 # Night Gulika (standard table; the notes only say Gulika "comes in day and night").
+# Night table is a choice: see C8 in DOC_CLARIFICATIONS.md.
 GULIKA_NIGHT_PART = {1: 3, 2: 2, 3: 1, 4: 7, 5: 6, 6: 5, 7: 4}
+
+# Open questions S10-2, S10-3 in DOC_CLARIFICATIONS.md.
+# Dur Muhurtam (Session 9): the notes give hours after sunrise in 48-minute muhurtas,
+# e.g. Sunday 10h24m = 13 muhurtas -> the 14th. Tuesday's second one is 5h36m after
+# sunset -> the 8th night muhurta. ("day"/"night", 1-based muhurta of that half.)
+DUR_MUHURTA = {
+    1: [("day", 14)],
+    2: [("day", 9), ("day", 12)],
+    3: [("day", 4), ("night", 8)],
+    4: [("day", 8)],
+    5: [("day", 6), ("day", 12)],
+    6: [("day", 4), ("day", 12)],
+    7: [("day", 1), ("day", 2)],
+}
+# Session 10: 1-based day muhurta to avoid (daytime only). Kulik Sunday 14th: see S10-1.
+KULIK_MUHURTA = {1: 14, 2: 12, 3: 10, 4: 8, 5: 6, 6: 4, 7: 2}
+KAAL_VELA_MUHURTA = {1: 8, 2: 6, 3: 4, 4: 2, 5: 14, 6: 12, 7: 10}
+YAMGHANT_MUHURTA = {1: 10, 2: 8, 3: 6, 4: 4, 5: 2, 6: 14, 7: 12}
+KANTAK_MUHURTA = {1: 6, 2: 4, 3: 2, 4: 14, 5: 12, 6: 10, 7: 8}
 
 DAY_MUHURTA_NAKSHATRA = [
     "Ardra", "Ashlesha", "Anuradha", "Magha", "Dhanishta", "Purva Ashadha", "Uttara Ashadha",
@@ -46,6 +70,24 @@ def _part(start: datetime.datetime, end: datetime.datetime, index_1_8: int) -> d
     return {"start": s.isoformat(timespec="seconds"), "end": (s + span).isoformat(timespec="seconds")}
 
 
+def _muhurta(start: datetime.datetime, end: datetime.datetime, number_1_15: int) -> dict:
+    span = (end - start) / 15
+    s = start + span * (number_1_15 - 1)
+    return {"start": s.isoformat(timespec="seconds"), "end": (s + span).isoformat(timespec="seconds"),
+            "muhurta": number_1_15}
+
+
+def dur_muhurtas(vara_1_7: int, sunrise: datetime.datetime, sunset: datetime.datetime,
+                 next_sunrise: datetime.datetime | None) -> list[dict]:
+    out = []
+    for half, number in DUR_MUHURTA[vara_1_7]:
+        if half == "day":
+            out.append({**_muhurta(sunrise, sunset, number), "part": "day"})
+        elif next_sunrise:
+            out.append({**_muhurta(sunset, next_sunrise, number), "part": "night"})
+    return out
+
+
 def day_periods(
     vara_1_7: int,
     sunrise: datetime.datetime,
@@ -66,6 +108,11 @@ def day_periods(
         "end": (abhijit_start + muhurta).isoformat(timespec="seconds"),
         "avoid": vara_1_7 == 4,
     }
+    out["dur_muhurtam"] = dur_muhurtas(vara_1_7, sunrise, sunset, next_sunrise)
+    out["kulik"] = _muhurta(sunrise, sunset, KULIK_MUHURTA[vara_1_7])
+    out["kaal_vela"] = _muhurta(sunrise, sunset, KAAL_VELA_MUHURTA[vara_1_7])
+    out["yamghant"] = _muhurta(sunrise, sunset, YAMGHANT_MUHURTA[vara_1_7])
+    out["kantak"] = _muhurta(sunrise, sunset, KANTAK_MUHURTA[vara_1_7])
     return out
 
 

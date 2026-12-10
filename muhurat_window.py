@@ -5,14 +5,19 @@ The notes ask for the favourable part of the day, not just the date (Session 1
 This walks the day in small steps and, at each instant, applies the rules that
 change during the day:
 
-blocks   - Rahu Kaal, Yamaganda, Gulika; rejected tithi at that time; tithi and
+blocks   - Rahu Kaal, Yamaganda, Gulika; Dur Muhurtam, Kulik, Kaal Vela, Yamghant,
+           Kantak (Sessions 9-10); Holashtak; Aadal / Vidal yoga (unless Ravi
+           yoga); Moon in an eclipse nakshatra (6 months) or in a nakshatra a
+           malefic is in / entering; Baan panchak or Moon panchak when the work
+           is what that panchak forbids; rejected tithi at that time; tithi and
            nakshatra gandanta; paksha-randra; nindit tithi+nakshatra; masa-shunya
            tithi/nakshatra; Vish Ghati (Varjyam); bad yoga / yoga early gati;
            fixed karana; Badra in Mrityu lok or Badra Mukh; tithi+lagna pairs;
            Tara Bala / Chandrashtama when birth details are given.
-cautions - Badra in Swarga/Patala lok or Puchh; ashubh muhurta (Session 4 list);
+cautions - Tripushkar / Dwipushkar yoga; Moon panchak for travel (south);
+           Badra in Swarga/Patala lok or Puchh; ashubh muhurta (Session 4 list);
            Kharab rashi; inauspicious-nature yoga; weak Chandra Bala.
-bonuses  - hora of the planet that suits the work; shubh muhurta.
+bonuses  - Ravi yoga; hora of the planet that suits the work; shubh muhurta.
 
 Consecutive clean steps are merged into windows of at least one gati (24 min).
 """
@@ -22,6 +27,7 @@ import datetime
 import astro_time
 import findyourrdaymethod1 as f1
 import kaal_engine
+import special_rules as sr
 from hora_engine import _recommended_planet_for_activity
 from karana_engine import KARANA_RULES, badra_position
 from nakshatra_engine import (
@@ -72,9 +78,7 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict) 
     cautions: list[str] = []
     bonuses: list[str] = []
 
-    label = _in_any(local_dt, ctx["kaal"])
-    if label:
-        blocks.append(label)
+    blocks.extend(label for start, end, label in ctx["kaal"] if start <= local_dt < end)
 
     sun, moon = astro_time.sun_moon(utc_dt)
     delta = (moon - sun) % 360.0
@@ -82,6 +86,8 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict) 
     month = _hindu_solar_month_from_sun_longitude(sun)
     gati_tithi = ((delta % 12.0) / 12.0) * 60.0
 
+    if ctx["holashtak_month"] and 8 <= tithi_1_30 <= 15:
+        blocks.append("Holashtak")
     if base in ALWAYS_REJECT_BASE or tithi_1_30 in {1, 30}:
         blocks.append(f"{paksha} {tithi_name}")
     if (base in PURNA_BASE and gati_tithi >= 59.0) or (base in NANDA_BASE and gati_tithi < 1.0):
@@ -108,6 +114,31 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict) 
         start_gati = dhruvank * _HOURS_TO_GATI_SCALE
         if start_gati <= gati_nak < start_gati + VISH_GHATI_WINDOW_GATI:
             blocks.append("Varjyam (vish ghati)")
+
+    avoided = ctx["avoided_nakshatras"].get(nak_name)
+    if avoided:
+        blocks.append(avoided)
+    sm = sr.sun_moon_yoga(sun, moon)
+    if sm["ravi"]:
+        bonuses.append("Ravi yoga")
+    elif sm["aadal"] or sm["vidal"]:  # block for all work: S10-9
+        blocks.append(f"{sm['name']} yoga")
+    pushkar = sr.pushkar_yoga(ctx["vara"], base, nak_name)
+    if pushkar:  # caution, not block or bonus: S10-10
+        cautions.append(f"{pushkar} yoga")
+    if sr.moon_panchak(moon):
+        if sr.activity_matches(ctx["activity"], sr.MOON_PANCHAK_AVOID):
+            blocks.append("Panchak")
+        elif sr.activity_matches(ctx["activity"], ("travel", "journey", "trip")):
+            cautions.append("Panchak (no travel towards south)")
+    baan = ctx["baan"]
+    if baan and sr.activity_matches(ctx["activity"], baan["keywords"]):
+        when = baan["when"]
+        edge = ctx["muhurta_span"]
+        at_sandhya = local_dt < ctx["sunrise"] + edge or local_dt >= ctx["sunset"] - edge
+        # dawn/dusk = first/last day muhurta; night ones never hit a daytime window (S9-4)
+        if when in ("day", "day_and_night") or (when == "dawn_and_dusk" and at_sandhya):
+            blocks.append(f"{baan['name']} panchak")
 
     moon_rashi = int((moon % 360.0) / 30.0) + 1
     if KHARAB_RASHI_BY_MONTH.get(month) == RASHI_NAMES[moon_rashi - 1]:
@@ -192,7 +223,13 @@ def find_windows(
     periods = kaal_engine.day_periods(vara, sunrise, sunset, next_rise)
     kaal = [
         (datetime.datetime.fromisoformat(periods[k]["start"]), datetime.datetime.fromisoformat(periods[k]["end"]), label)
-        for k, label in (("rahu_kaal", "Rahu Kaal"), ("yamaganda", "Yamaganda"), ("gulika", "Gulika"))
+        for k, label in (("rahu_kaal", "Rahu Kaal"), ("yamaganda", "Yamaganda"), ("gulika", "Gulika"),
+                         ("kulik", "Kulik"), ("kaal_vela", "Kaal Vela"), ("yamghant", "Yamghant"),
+                         ("kantak", "Kantak"))
+    ]
+    kaal += [
+        (datetime.datetime.fromisoformat(d["start"]), datetime.datetime.fromisoformat(d["end"]), "Dur Muhurtam")
+        for d in periods["dur_muhurtam"] if d["part"] == "day"
     ]
     muhurtas = [
         (datetime.datetime.fromisoformat(m["start"]), datetime.datetime.fromisoformat(m["end"]), m["nature"])
@@ -203,7 +240,13 @@ def find_windows(
         for h in kaal_engine.horas(vara, sunrise, sunset, None)
     ]
     planet = _recommended_planet_for_activity(activity_text)
+    rise_utc = astro_time.to_utc(sunrise, tz_offset_hours)
+    sun_rise, _moon_rise = astro_time.sun_moon(rise_utc)
     ctx = {
+        "vara": vara, "sunrise": sunrise, "sunset": sunset, "muhurta_span": (sunset - sunrise) / 15,
+        "holashtak_month": astro_time.lunar_month(rise_utc)["amanta"] == "Phalguna",
+        "avoided_nakshatras": sr.avoided_nakshatras(date_value),
+        "baan": sr.baan_panchak(sun_rise, vara),
         "kaal": kaal, "muhurtas": muhurtas, "horas": horas, "planet": planet, "activity": activity_text,
         "latitude": latitude, "longitude": longitude, "birth": birth,
     }

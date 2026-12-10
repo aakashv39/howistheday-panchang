@@ -12,6 +12,7 @@ import datetime
 import astro_time
 import findyourrdaymethod1 as f1
 import kaal_engine
+import special_rules as sr
 from karana_engine import (
     BADRA_DIRECTION,
     BADRA_LOK_BY_MOON_RASHI,
@@ -62,6 +63,46 @@ def _elements(kind: str, start_local: datetime.datetime, end_local: datetime.dat
         t = e + datetime.timedelta(seconds=30)
         guard += 1
     return items
+
+
+SPAN_STEP = datetime.timedelta(minutes=5)
+
+
+def _special_spans(sunrise: datetime.datetime, next_rise: datetime.datetime, tz: float, vara: int) -> dict:
+    """Spans (sunrise -> next sunrise) of the Session 10 yogas and Moon panchak, sampled every 5 min."""
+    found: dict[str, list[dict]] = {"sun_moon_yoga": [], "pushkar_yoga": [], "moon_panchak": []}
+    t = sunrise
+    while t < next_rise:
+        sun, moon = astro_time.sun_moon(astro_time.to_utc(t, tz))
+        delta = (moon - sun) % 360.0
+        base = _compute_tithi(delta)[3]
+        nak = f1.NAKSHATRAS[int((moon % 360.0) / (360.0 / 27.0))]
+        sm = sr.sun_moon_yoga(sun, moon)
+        values = {
+            "sun_moon_yoga": sm["name"] and {"name": sm["name"], "count_from_sun": sm["count_from_sun"]},
+            "pushkar_yoga": sr.pushkar_yoga(vara, base, nak),
+            "moon_panchak": sr.moon_panchak(moon) or None,
+        }
+        end = min(t + SPAN_STEP, next_rise)
+        for key, value in values.items():
+            spans = found[key]
+            if value and spans and spans[-1]["_v"] == value and spans[-1]["_end"] == t:
+                spans[-1]["_end"] = end
+            elif value:
+                spans.append({"_v": value, "_start": t, "_end": end})
+        t = end
+    out: dict[str, list[dict]] = {}
+    for key, spans in found.items():
+        items = []
+        for sp in spans:
+            v = sp["_v"]
+            item = dict(v) if isinstance(v, dict) else ({"name": v} if isinstance(v, str) else {})
+            if key == "pushkar_yoga":
+                item["effect"] = sr.PUSHKAR_EFFECT[v]
+            item.update(start=_iso(sp["_start"]), end=_iso(sp["_end"]))
+            items.append(item)
+        out[key] = items
+    return out
 
 
 def build_day_details(
@@ -181,6 +222,18 @@ def build_day_details(
     sun_rashi = int((sun % 360.0) / 30.0) + 1
     sankranti = int(astro_time.sun_moon(astro_time.to_utc(next_rise, tz))[0] / 30.0) != int(sun / 30.0)
 
+    # ---- Sessions 9-10: panchak, holashtak, special yogas, avoided nakshatras ----
+    rise_sun, rise_moon = astro_time.sun_moon(rise_utc)
+    rise_t30 = _compute_tithi((rise_moon - rise_sun) % 360.0)[0]
+    baan = sr.baan_panchak(rise_sun, vara)
+    special = {
+        "holashtak": sr.is_holashtak(lunar["amanta"], rise_t30),
+        **_special_spans(sunrise, next_rise, tz, vara),
+        "baan_panchak": {k: v for k, v in baan.items() if k != "keywords"} if baan else None,
+        "grahan_nakshatras": sr.grahan_nakshatras(date_value),
+        "malefic_nakshatras": sr.malefic_nakshatras(date_value),
+    }
+
     return {
         "version": "1.0.0",
         "date": date_value.isoformat(),
@@ -207,6 +260,7 @@ def build_day_details(
         "year": astro_time.year_lord(date_value, latitude, longitude, tz),
         "kaal": periods,
         "badra": badra,
+        "special": special,
         "varjyam": varjyam,
         "gandanta": gandanta,
         "muhurtas": kaal_engine.muhurtas(sunrise, sunset, next_rise),

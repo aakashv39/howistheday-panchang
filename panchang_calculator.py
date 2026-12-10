@@ -296,6 +296,7 @@ def _compute_rashi(longitude: float) -> tuple[int, str]:
 def _compute_lagna_rashi(jd_ut: float, latitude: float, longitude: float) -> tuple[int | None, str | None, list[str]]:
     notes: list[str] = []
     try:
+        f1.ensure_lahiri()
         _cusps, ascmc = swe.houses_ex(jd_ut, latitude, longitude, b"P", swe.FLG_SIDEREAL)
         lagna_longitude = ascmc[0]
     except swe.Error:

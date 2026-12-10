@@ -1,12 +1,30 @@
 import datetime
 import math
 import os
+import threading
 from typing import Callable
 
 import swisseph as swe
 
-# Set Lahiri ayanamsa for sidereal zodiac (Indian astrology)
-swe.set_sid_mode(swe.SIDM_LAHIRI)
+# Lahiri ayanamsa for the sidereal zodiac (Indian astrology).
+# Swiss Ephemeris keeps this setting per thread, and the API serves requests from a
+# thread pool, so a setting made only at import (main thread) does not reach the
+# request threads (they fell back to Fagan/Bradley, about 0.9 degrees off).
+# ensure_lahiri() is called before every sidereal calculation.
+_swe_thread = threading.local()
+
+
+def ensure_lahiri() -> None:
+    if not getattr(_swe_thread, "lahiri", False):
+        try:
+            swe.set_ephe_path(os.path.dirname(swe.__file__))
+        except Exception:
+            pass
+        swe.set_sid_mode(swe.SIDM_LAHIRI)
+        _swe_thread.lahiri = True
+
+
+ensure_lahiri()
 
 NAKSHATRAS = [
     "Ashwini",
@@ -201,6 +219,7 @@ def _jd_to_local(jd: float, tz_hours: float) -> datetime.datetime:
 
 
 def _calc_body_longitude(jd_ut: float, body: int, topo: bool = False, latitude: float = 0.0, longitude: float = 0.0) -> float:
+    ensure_lahiri()
     flags = swe.FLG_SIDEREAL
     if topo:
         flags |= swe.FLG_TOPOCTR
@@ -279,12 +298,14 @@ def _utc_julian_day(dt: datetime.datetime) -> float:
 
 def moon_longitude(dt: datetime.datetime) -> float:
     jd_ut = _utc_julian_day(dt)
+    ensure_lahiri()
     moon_pos, _ = swe.calc_ut(jd_ut, swe.MOON, swe.FLG_SIDEREAL)
     return moon_pos[0] % 360.0
 
 
 def sun_longitude(dt: datetime.datetime) -> float:
     jd_ut = _utc_julian_day(dt)
+    ensure_lahiri()
     sun_pos, _ = swe.calc_ut(jd_ut, swe.SUN, swe.FLG_SIDEREAL)
     return sun_pos[0] % 360.0
 

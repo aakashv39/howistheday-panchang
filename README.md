@@ -40,3 +40,7 @@ This repo includes:
 Deploy as a Python Web Service on Render using this repository. Start command is:
 
 uvicorn main:app --host 0.0.0.0 --port $PORT
+
+## Spec and open questions
+
+The rules follow the course notes "Panchang and Muhurat.docx". Where the notes are unclear, the choice the engine makes is listed in [DOC_CLARIFICATIONS.md](DOC_CLARIFICATIONS.md) for the author to confirm.
