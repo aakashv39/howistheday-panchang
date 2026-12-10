@@ -95,7 +95,7 @@ def evaluate_activity(
     score = weighted_score(factor_scores)
 
     explanation = {
-        "summary": "rejection-first; remaining days ranked with the Session 8 weights",
+        "summary": "rejection-first; remaining days ranked by weighted score",
         "weights": FACTOR_WEIGHTS,
         "factor_scores": factor_scores,
         "hard_reject_count": len(all_reasons),
@@ -119,6 +119,6 @@ def evaluate_activity(
         "explanation": explanation,
         "notes": [
             "decision gate uses tithi, nakshatra, vara, yoga, and karana engines plus Tara/Chandra Bala when birth details are given",
-            "score uses Session 8 weights: tithi 1, nakshatra 4, vara 8, karana 16, yoga 32, tara 160, chandra 100",
+            "score weights: tithi 1, nakshatra 4, vara 8, karana 16, yoga 32, tara 160, chandra 100",
         ],
     }

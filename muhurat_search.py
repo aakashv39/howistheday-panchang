@@ -268,7 +268,7 @@ def search_muhurat(
         "results": top_results,
         "notes": [
             "results are sorted by score descending and exclude reject-verdict days",
-            "score uses the Session 8 weights; each day also lists its best time windows",
+            "score is weighted; each day also lists its best time windows",
             f"date range capped at {MAX_SEARCH_DAYS} days per request",
         ],
     }

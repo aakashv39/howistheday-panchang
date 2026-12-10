@@ -359,7 +359,7 @@ def evaluate_karana(
         "info": info_notes,
         "panchang": snapshot,
         "notes": [
-            "Vishti (Badra) follows Session 8: rejected in Mrityu lok and in Badra Mukh; caution in Swarga/Patala lok and Puchh.",
+            "Vishti (Badra): rejected in Mrityu lok and in Badra Mukh; caution in Swarga/Patala lok and Puchh.",
             "The Krishna-Chaturdashi-through-Shukla-Pratipada avoid span is structurally covered by the fixed-karana narrow-use rule, since those four karanas only occur within that span.",
         ],
     }
