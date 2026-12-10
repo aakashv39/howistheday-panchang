@@ -33,8 +33,81 @@ MASS_SHUNYA_NAKSHATRA: dict[str, set[str]] = {
     "Phalguna": {"Bharani", "Jyeshtha"},
 }
 
-GANDANT_FULL_AVOID_NAKSHATRA = {"Ashlesha", "Jyeshtha", "Revati"}
+# Session 5 gandanta: the LAST 2 gati of Ashlesha/Jyeshtha/Revati and the FIRST
+# 2 gati of Ashwini/Magha/Mula (the water-fire sign junctions).
+GANDANT_END_GATI_AVOID_NAKSHATRA = {"Ashlesha", "Jyeshtha", "Revati"}
 GANDANT_START_GATI_AVOID_NAKSHATRA = {"Ashwini", "Magha", "Mula"}
+GANDANT_GATI = 2.0
+# Kept for callers of the old name.
+GANDANT_FULL_AVOID_NAKSHATRA = GANDANT_END_GATI_AVOID_NAKSHATRA
+
+# Nakshatra lords (Vimshottari) for display.
+NAKSHATRA_LORD = {
+    "Ashwini": "Ketu", "Bharani": "Venus", "Krittika": "Sun", "Rohini": "Moon", "Mrigashira": "Mars",
+    "Ardra": "Rahu", "Punarvasu": "Jupiter", "Pushya": "Saturn", "Ashlesha": "Mercury",
+    "Magha": "Ketu", "Purva Phalguni": "Venus", "Uttara Phalguni": "Sun", "Hasta": "Moon", "Chitra": "Mars",
+    "Swati": "Rahu", "Vishakha": "Jupiter", "Anuradha": "Saturn", "Jyeshtha": "Mercury",
+    "Mula": "Ketu", "Purva Ashadha": "Venus", "Uttara Ashadha": "Sun", "Shravana": "Moon", "Dhanishta": "Mars",
+    "Shatabhisha": "Rahu", "Purva Bhadrapada": "Jupiter", "Uttara Bhadrapada": "Saturn", "Revati": "Mercury",
+}
+
+# Chandra Bala: house of the transit Moon counted from the birth Moon sign.
+CHANDRA_BALA_GOOD = {1, 3, 6, 7, 10, 11}
+CHANDRA_BALA_WEAK = {4, 12}
+CHANDRA_BALA_CHANDRASHTAMA = 8
+
+
+def nakshatra_gandanta(nakshatra_name: str, gati_elapsed: float) -> bool:
+    if nakshatra_name in GANDANT_END_GATI_AVOID_NAKSHATRA and gati_elapsed >= 60.0 - GANDANT_GATI:
+        return True
+    if nakshatra_name in GANDANT_START_GATI_AVOID_NAKSHATRA and gati_elapsed < GANDANT_GATI:
+        return True
+    return False
+
+
+def chandra_bala_house(birth_moon_rashi_1_12: int, current_moon_rashi_1_12: int) -> int:
+    return ((current_moon_rashi_1_12 - birth_moon_rashi_1_12) % 12) + 1
+
+
+def evaluate_chandra_bala(birth_moon_rashi_1_12: int | None, current_moon_rashi_1_12: int) -> dict | None:
+    if not birth_moon_rashi_1_12:
+        return None
+    house = chandra_bala_house(int(birth_moon_rashi_1_12), int(current_moon_rashi_1_12))
+    reasons: list[dict] = []
+    warnings: list[dict] = []
+    signals: list[dict] = []
+    if house == CHANDRA_BALA_CHANDRASHTAMA:
+        strength, score = "chandrashtama", 0
+        reasons.append({
+            "rule_id": "CHANDRA_BALA_CHANDRASHTAMA",
+            "severity": "hard_reject",
+            "message": "Chandra Bala: Moon is 8th from your birth Moon (Chandrashtama); avoid starting important work.",
+            "context": {"house": house},
+        })
+    elif house in CHANDRA_BALA_WEAK:
+        strength, score = "weak", 30
+        warnings.append({
+            "rule_id": "CHANDRA_BALA_WEAK",
+            "severity": "warning",
+            "message": f"Chandra Bala is weak: Moon is {house}th from your birth Moon.",
+            "context": {"house": house},
+        })
+    elif house in CHANDRA_BALA_GOOD:
+        strength, score = "strong", 100
+        signals.append({
+            "rule_id": "CHANDRA_BALA_STRONG",
+            "message": f"Chandra Bala is strong: Moon is {house}th from your birth Moon.",
+            "context": {"house": house},
+        })
+    else:
+        strength, score = "neutral", 60
+    return {
+        "reasons": reasons,
+        "warnings": warnings,
+        "supporting_signals": signals,
+        "chandra_bala": {"house_from_birth_moon": house, "strength": strength, "score": score,
+                          "favourable": house in CHANDRA_BALA_GOOD},
+    }
 
 # Dhruvank "hours" value per nakshatra from source guidance, used to locate the
 # Vish Ghati (poison period) window within the nakshatra. The source text is
@@ -312,6 +385,7 @@ def evaluate_nakshatra(
     activity: str | None,
     mode: str,
     birth_nakshatra: str | None = None,
+    birth_moon_rashi: int | None = None,
 ) -> dict:
     normalized_activity = _normalize_activity(activity)
 
@@ -370,31 +444,31 @@ def evaluate_nakshatra(
             }
         )
 
-    if nakshatra_name in GANDANT_FULL_AVOID_NAKSHATRA:
+    nak_gati = _nakshatra_gati_elapsed(snapshot)
+    if nakshatra_gandanta(nakshatra_name, nak_gati):
         reasons.append(
             {
                 "rule_id": "GANDANT_NAKSHATRA",
                 "severity": "hard_reject",
-                "message": "This nakshatra is listed as gandant and is avoided for shubh work.",
-                "context": {
-                    "nakshatra_name": nakshatra_name,
-                    "gandant_nakshatras": sorted(GANDANT_FULL_AVOID_NAKSHATRA),
-                },
+                "message": "Nakshatra gandanta: the last 2 gati of Ashlesha/Jyeshtha/Revati and the first 2 gati of Ashwini/Magha/Mula are avoided.",
+                "context": {"nakshatra_name": nakshatra_name, "gati_elapsed_approx": round(nak_gati, 2)},
+            }
+        )
+    elif nakshatra_name in GANDANT_END_GATI_AVOID_NAKSHATRA | GANDANT_START_GATI_AVOID_NAKSHATRA:
+        warnings.append(
+            {
+                "rule_id": "GANDANT_NEAR",
+                "severity": "warning",
+                "message": "This nakshatra has a gandanta portion (2 gati at its junction); use the time window that avoids it.",
+                "context": {"nakshatra_name": nakshatra_name, "gati_elapsed_approx": round(nak_gati, 2)},
             }
         )
 
-    if nakshatra_name in GANDANT_START_GATI_AVOID_NAKSHATRA:
-        warnings.append(
-            {
-                "rule_id": "GANDANT_START_GATI",
-                "severity": "warning",
-                "message": "The first 2 gati of this nakshatra are avoided; intra-nakshatra gati timing is not yet computed.",
-                "context": {
-                    "nakshatra_name": nakshatra_name,
-                    "gandant_start_gati_nakshatras": sorted(GANDANT_START_GATI_AVOID_NAKSHATRA),
-                },
-            }
-        )
+    chandra_result = evaluate_chandra_bala(birth_moon_rashi, int(snapshot["moon_rashi_1_12"]))
+    if chandra_result is not None:
+        reasons.extend(chandra_result["reasons"])
+        warnings.extend(chandra_result["warnings"])
+        supporting_signals.extend(chandra_result["supporting_signals"])
 
     dhruvank_hours = NAKSHATRA_VISH_GHATI_DHRUVANK_HOURS.get(nakshatra_name)
     if dhruvank_hours is not None:
@@ -467,15 +541,18 @@ def evaluate_nakshatra(
         "warnings": warnings,
         "supporting_signals": supporting_signals,
         "gandant": {
-            "full_avoid": sorted(GANDANT_FULL_AVOID_NAKSHATRA),
+            "end_gati_avoid": sorted(GANDANT_END_GATI_AVOID_NAKSHATRA),
             "start_gati_avoid": sorted(GANDANT_START_GATI_AVOID_NAKSHATRA),
+            "gati": GANDANT_GATI,
         },
+        "nakshatra_lord": NAKSHATRA_LORD.get(nakshatra_name),
         "classifications": classifications,
         "tara_bala": tara_bala_result["tara_bala"] if tara_bala_result else None,
+        "chandra_bala": chandra_result["chandra_bala"] if chandra_result else None,
         "panchang": snapshot,
         "notes": [
             "current nakshatra rules encode the user-provided partial avoid tables",
-            "gandant rules include full avoid nakshatras and partial first-gati warnings",
+            "gandanta blocks only the 2-gati junction portions (last 2 of Ashlesha/Jyeshtha/Revati, first 2 of Ashwini/Magha/Mula)",
             "nakshatra nature classifications are included for downstream use",
             "more nakshatra rules can be appended without changing the engine contract",
             "vish ghati window position is reinterpreted from an ambiguous source hours value as a normalized gati offset, not a literal real-time-elapsed lookup",

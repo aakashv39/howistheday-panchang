@@ -10,11 +10,16 @@ from findyourrdaymethod1 import calculate_prediction
 from findyourrdaymethod2 import calculate_prediction_method2
 from findyourrdaymethod3 import calculate_prediction_method3
 from activity_engine import evaluate_activity
+from birth_details import resolve_birth
+from muhurat_window import find_windows
+from my_day import evaluate_my_day
+from panchang_calculator import _resolve_location
+from panchang_details import build_day_details
 from hora_engine import evaluate_hora
 from karana_engine import evaluate_karana
 from muhurat_search import MuhuratSearchError, search_muhurat
 from nakshatra_engine import evaluate_nakshatra
-from occasions import ACTIVITY_CATEGORIES
+from occasions import ACTIVITY_CATEGORIES, resolve_activity_text
 from panchang_calculator import build_panchang_snapshot
 from tithi_engine import evaluate_tithi
 from vara_engine import evaluate_vara
@@ -89,6 +94,11 @@ class ActivityEvaluateRequest(BaseModel):
     mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
     strict_mode: bool = True
     birth_nakshatra: str | None = None
+    birth_datetime_local: datetime.datetime | None = None
+    birth_place: str | None = None
+    birth_latitude: float | None = None
+    birth_longitude: float | None = None
+    birth_timezone_offset_hours: float | None = None
 
 
 class VaraEvaluateRequest(BaseModel):
@@ -110,6 +120,11 @@ class NakshatraEvaluateRequest(BaseModel):
     activity: str = "general"
     mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
     birth_nakshatra: str | None = None
+    birth_datetime_local: datetime.datetime | None = None
+    birth_place: str | None = None
+    birth_latitude: float | None = None
+    birth_longitude: float | None = None
+    birth_timezone_offset_hours: float | None = None
 
 
 class YogaEvaluateRequest(BaseModel):
@@ -153,8 +168,66 @@ class MuhuratSearchRequest(BaseModel):
     longitude: float | None = None
     timezone_offset_hours: float | None = None
     birth_nakshatra: str | None = None
+    birth_datetime_local: datetime.datetime | None = None
+    birth_place: str | None = None
+    birth_latitude: float | None = None
+    birth_longitude: float | None = None
+    birth_timezone_offset_hours: float | None = None
     max_results: int = 10
     mode: Literal["exact_time", "sunrise_tithi"] = "sunrise_tithi"
+
+
+class DayDetailsRequest(BaseModel):
+    date: datetime.date
+    place: str = "Mumbai"
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
+    now_local: datetime.datetime | None = None
+
+
+class WindowsRequest(BaseModel):
+    date: datetime.date
+    place: str = "Mumbai"
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
+    activity: str | None = None
+    category: str | None = None
+    subcategory: str | None = None
+    custom_activity_description: str | None = None
+    birth_nakshatra: str | None = None
+    birth_datetime_local: datetime.datetime | None = None
+    birth_place: str | None = None
+    birth_latitude: float | None = None
+    birth_longitude: float | None = None
+    birth_timezone_offset_hours: float | None = None
+    max_windows: int = 3
+
+
+class MyDayRequest(BaseModel):
+    datetime_local: datetime.datetime | None = None
+    place: str = "Mumbai"
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
+    birth_nakshatra: str | None = None
+    birth_datetime_local: datetime.datetime | None = None
+    birth_place: str | None = None
+    birth_latitude: float | None = None
+    birth_longitude: float | None = None
+    birth_timezone_offset_hours: float | None = None
+
+
+def _birth_from(request) -> dict | None:
+    return resolve_birth(
+        request.birth_datetime_local,
+        request.birth_place,
+        request.birth_latitude,
+        request.birth_longitude,
+        request.birth_timezone_offset_hours,
+        request.birth_nakshatra,
+    )
 
 
 @app.get("/api/health", summary="Health check", description="Liveness check for the API service.")
@@ -264,6 +337,7 @@ def tithi_evaluate_api(request: TithiEvaluateRequest) -> dict:
     ),
 )
 def nakshatra_evaluate_api(request: NakshatraEvaluateRequest) -> dict:
+    birth = _birth_from(request)
     return evaluate_nakshatra(
         request.datetime_local.isoformat() if request.datetime_local else None,
         request.place,
@@ -272,7 +346,8 @@ def nakshatra_evaluate_api(request: NakshatraEvaluateRequest) -> dict:
         request.timezone_offset_hours,
         request.activity,
         request.mode,
-        request.birth_nakshatra,
+        birth["nakshatra"] if birth else None,
+        birth["moon_rashi_1_12"] if birth else None,
     )
 
 
@@ -361,6 +436,7 @@ def hora_evaluate_api(request: HoraEvaluateRequest) -> dict:
     ),
 )
 def activity_evaluate_api(request: ActivityEvaluateRequest) -> dict:
+    birth = _birth_from(request)
     return evaluate_activity(
         request.datetime_local.isoformat() if request.datetime_local else None,
         request.place,
@@ -370,7 +446,8 @@ def activity_evaluate_api(request: ActivityEvaluateRequest) -> dict:
         request.activity,
         request.mode,
         request.strict_mode,
-        request.birth_nakshatra,
+        birth["nakshatra"] if birth else None,
+        birth["moon_rashi_1_12"] if birth else None,
     )
 
 
@@ -429,9 +506,66 @@ def muhurat_search_api(request: MuhuratSearchRequest) -> dict:
             request.category,
             request.subcategory,
             request.custom_activity_description,
+            _birth_from(request),
         )
     except MuhuratSearchError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+def _location(request) -> tuple[float, float, float]:
+    lat, lon, tz, _name, _source, _notes = _resolve_location(
+        request.place or "", request.latitude, request.longitude, request.timezone_offset_hours
+    )
+    return lat, lon, tz
+
+
+@app.post(
+    "/api/panchang/day-details",
+    summary="Full day Panchang (sunrise to next sunrise)",
+    description=(
+        "Five elements with start/end times, tithi group/lord/strength, sukshma tithi, solar and lunar month, "
+        "Ritu, Ayana, year lord, Rahu Kaal, Yamaganda, Gulika (day and night), Abhijit, Badra (lok, mukh, puchh, "
+        "direction), Varjyam, gandanta, 30 muhurtas and 24 horas."
+    ),
+)
+def day_details_api(request: DayDetailsRequest) -> dict:
+    lat, lon, tz = _location(request)
+    try:
+        return build_day_details(request.date, lat, lon, tz, request.place,
+                                 request.now_local.replace(tzinfo=None) if request.now_local else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/muhurat/windows",
+    summary="Best time windows inside one day for an activity",
+    description="Walks sunrise to sunset and returns the clean windows (no Rahu/Yamaganda/Gulika, Badra, Varjyam, gandanta, ...), best first.",
+)
+def windows_api(request: WindowsRequest) -> dict:
+    lat, lon, tz = _location(request)
+    activity = resolve_activity_text(request.activity, request.category, request.subcategory, request.custom_activity_description)
+    return find_windows(request.date, lat, lon, tz, activity, _birth_from(request), max(1, min(request.max_windows, 10)))
+
+
+@app.post(
+    "/api/panchang/my-day",
+    summary="How will my day go (Session 4 methods 1 and 2, Tara and Chandra Bala)",
+    description="Needs birth_datetime_local (+ birth place/coordinates) or birth_nakshatra.",
+)
+def my_day_api(request: MyDayRequest) -> dict:
+    birth = _birth_from(request)
+    if not birth:
+        raise HTTPException(status_code=400, detail="birth_datetime_local or birth_nakshatra is required")
+    return evaluate_my_day(
+        birth,
+        request.datetime_local.replace(tzinfo=None).isoformat() if request.datetime_local else None,
+        request.place,
+        request.latitude,
+        request.longitude,
+        request.timezone_offset_hours,
+    )
 
 
 if __name__ == "__main__":

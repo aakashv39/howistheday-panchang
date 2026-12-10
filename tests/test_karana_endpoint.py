@@ -27,11 +27,10 @@ def test_karana_evaluate_endpoint_returns_payload():
     assert 1 <= body["karana"]["index_1_11"] <= 11
 
 
-def test_karana_vishti_is_always_hard_rejected_across_a_lunar_month():
-    # Rather than guessing a fixture date that happens to land in Vishti karana,
-    # sweep a full lunar cycle (~30 days) and check the invariant on whichever
-    # days actually land there: Vishti must always hard-reject, and the sweep
-    # should encounter it at least once (each movable karana occurs 8x/month).
+def test_karana_vishti_follows_badra_lok_and_mukh_rules_across_a_lunar_month():
+    # Session 8: Badra (Vishti) is rejected in Mrityu lok or in Badra Mukh; in
+    # Swarga/Patala lok it is only a caution. Sweep a lunar month (each movable
+    # karana occurs 8x/month) and check the rule on whichever instants land there.
     seen_vishti = False
     for day in range(1, 31):
         response = client.post(
@@ -50,7 +49,17 @@ def test_karana_vishti_is_always_hard_rejected_across_a_lunar_month():
         body = response.json()
         if body["karana"]["name"] == "Vishti":
             seen_vishti = True
-            assert body["verdict"] == "reject"
-            assert any(r["rule_id"] == "KARANA_VISHTI_REJECT" for r in body["reasons"])
+            badra = body["badra"]
+            moon_rashi = body["panchang"]["moon_rashi_1_12"]
+            expected_lok = {4: "Mrityu", 5: "Mrityu", 11: "Mrityu", 12: "Mrityu",
+                            6: "Patala", 7: "Patala", 9: "Patala", 10: "Patala"}.get(moon_rashi, "Swarga")
+            assert badra["lok"] == expected_lok
+            ids = {r["rule_id"] for r in body["reasons"]}
+            if badra["lok"] == "Mrityu" or badra["in_mukh"]:
+                assert body["verdict"] == "reject"
+                assert ids & {"BADRA_MRITYU_LOK", "BADRA_MUKH"}
+            else:
+                assert body["verdict"] != "reject"
+                assert any(w["rule_id"] == "BADRA_OTHER_LOK" for w in body["warnings"])
 
     assert seen_vishti, "expected at least one Vishti karana occurrence within a 30-day sweep"

@@ -2,6 +2,90 @@ from dataclasses import asdict
 
 from panchang_calculator import build_panchang_snapshot
 
+# ---- Badra (Vishti karana), Session 8 ----------------------------------------
+# Badra lok from the Moon's sign (moon_rashi_1_12): only Mrityu lok (where we live)
+# is dangerous; Swarga and Patala lok Badra are less harmful.
+BADRA_LOK_BY_MOON_RASHI = {
+    1: "Swarga", 2: "Swarga", 3: "Swarga", 8: "Swarga",
+    6: "Patala", 7: "Patala", 9: "Patala", 10: "Patala",
+    4: "Mrityu", 5: "Mrityu", 11: "Mrityu", 12: "Mrityu",
+}
+# Vishti falls on these tithis (tithi_1_30). Values: quarter (1-4) of the Vishti
+# karana holding Badra Mukh (first 5 gati of that quarter) and Badra Puchh (last 3
+# gati of that quarter). Matches the notes' summary table: SP4/KP14 mukh 0-2h and
+# puchh in the last 1h12m; SP8/KP10 mukh 3rd-5th h, puchh 1h48m-3h; SP11/KP7 mukh
+# 6th-8th h, puchh 4h48m-6h; SP15/KP3 mukh 9th-11th h, puchh 7h48m-9h.
+BADRA_MUKH_QUARTER = {4: 1, 8: 2, 11: 3, 15: 4, 18: 4, 22: 3, 25: 2, 29: 1}
+BADRA_PUCHH_QUARTER = {4: 4, 8: 1, 11: 2, 15: 3, 18: 3, 22: 2, 25: 1, 29: 4}
+# Direction Badra faces on each of its tithis; avoid work in that direction.
+BADRA_DIRECTION = {
+    4: "West", 8: "South-East (Agneya)", 11: "North", 29: "East", 15: "South-West (Nairitya)",
+    18: "North-East (Ishaan)", 22: "South", 25: "North-West (Vayavya)",
+}
+KARANA_GATI = 30.0  # one karana = 30 gati (Session 8)
+BADRA_MUKH_GATI = 5.0
+BADRA_PUCHH_GATI = 3.0
+
+
+def badra_position(tithi_1_30: int, gati_in_karana: float, moon_rashi_1_12: int) -> dict:
+    """Where an instant inside a Vishti karana falls: lok, mukh, puchh, direction."""
+    quarter_len = KARANA_GATI / 4.0
+    mukh_q = BADRA_MUKH_QUARTER.get(tithi_1_30)
+    puchh_q = BADRA_PUCHH_QUARTER.get(tithi_1_30)
+    in_mukh = mukh_q is not None and (mukh_q - 1) * quarter_len <= gati_in_karana < (mukh_q - 1) * quarter_len + BADRA_MUKH_GATI
+    in_puchh = puchh_q is not None and puchh_q * quarter_len - BADRA_PUCHH_GATI <= gati_in_karana < puchh_q * quarter_len
+    return {
+        "lok": BADRA_LOK_BY_MOON_RASHI.get(int(moon_rashi_1_12)),
+        "in_mukh": in_mukh,
+        "in_puchh": in_puchh,
+        "mukh_quarter": mukh_q,
+        "puchh_quarter": puchh_q,
+        "direction": BADRA_DIRECTION.get(tithi_1_30),
+        "gati_in_karana": round(gati_in_karana, 2),
+    }
+
+
+def badra_rules(position: dict) -> tuple[list[dict], list[dict]]:
+    """(reasons, warnings) for an instant inside Vishti, per Session 8."""
+    reasons: list[dict] = []
+    warnings: list[dict] = []
+    if position["in_mukh"]:
+        reasons.append({
+            "rule_id": "BADRA_MUKH",
+            "severity": "hard_reject",
+            "message": "Badra Mukh (first 5 gati of its quarter) must be avoided.",
+            "context": position,
+        })
+    if position["lok"] == "Mrityu":
+        reasons.append({
+            "rule_id": "BADRA_MRITYU_LOK",
+            "severity": "hard_reject",
+            "message": "Badra (Vishti karana) is in Mrityu lok (Moon in Cancer, Leo, Aquarius or Pisces); avoid shubh work.",
+            "context": position,
+        })
+    elif not position["in_mukh"]:
+        warnings.append({
+            "rule_id": "BADRA_OTHER_LOK",
+            "severity": "warning",
+            "message": f"Badra is in {position['lok']} lok, which is less harmful; prefer a time outside Badra if possible.",
+            "context": position,
+        })
+    if position["in_puchh"] and not reasons:
+        warnings.append({
+            "rule_id": "BADRA_PUCHH",
+            "severity": "warning",
+            "message": "Badra Puchh (last 3 gati of its quarter): take care.",
+            "context": position,
+        })
+    if position["direction"]:
+        warnings.append({
+            "rule_id": "BADRA_DIRECTION",
+            "severity": "info",
+            "message": f"During Badra avoid work facing or travelling {position['direction']}.",
+            "context": {"direction": position["direction"]},
+        })
+    return reasons, warnings
+
 # Index mapping matches panchang_calculator._compute_karana's karana_to_index table.
 KARANA_RULES: dict[int, dict] = {
     1: {
@@ -71,9 +155,9 @@ KARANA_RULES: dict[int, dict] = {
         "symbol": "Daitya",
         "category": "movable",
         "nature": "highly_inauspicious",
-        "guidance": ["avoid for any good ceremony"],
+        "guidance": ["avoid for any good ceremony", "puja, naam jap, Shiva/Parvati puja are fine"],
         "narrow_use": None,
-        "always_reject": True,
+        "badra": True,
     },
     8: {
         "name": "Shakuni",
@@ -161,19 +245,18 @@ def evaluate_karana(
     warnings: list[dict] = []
     supporting_signals: list[dict] = []
 
-    if rule.get("always_reject"):
-        # Vishti (nicknamed "Bhadra" in some sources) is unconditionally avoided for
-        # auspicious work. Kept as "Vishti" everywhere: the tithi engine's
-        # Nanda/Bhadra/Jaya/Rikta/Purna grouping already uses "Bhadra" for an unrelated
-        # tithi classification (tithis 2, 7, 12) and the two must not be conflated.
-        reasons.append(
-            {
-                "rule_id": "KARANA_VISHTI_REJECT",
-                "severity": "hard_reject",
-                "message": "Vishti karana is completely avoided for auspicious ceremonies.",
-                "context": {"karana_1_11": karana_idx, "karana_name": karana_name},
-            }
-        )
+    badra = None
+    info_notes: list[dict] = []
+    if rule.get("badra"):
+        # Vishti karana = Badra (Session 8). Spelled "Badra" here to keep it apart
+        # from the Bhadra tithi group (tithis 2, 7, 12).
+        delta = (float(snapshot["moon_longitude"]) - float(snapshot["sun_longitude"])) % 360.0
+        gati_in_karana = ((delta % 6.0) / 6.0) * KARANA_GATI
+        badra = badra_position(int(snapshot["tithi_1_30"]), gati_in_karana, int(snapshot["moon_rashi_1_12"]))
+        badra_reasons, badra_warnings = badra_rules(badra)
+        reasons.extend(badra_reasons)
+        for w in badra_warnings:
+            (info_notes if w["severity"] == "info" else warnings).append(w)
     elif rule["category"] == "fixed":
         narrow_use = rule["narrow_use"] or set()
         matched = any(k in normalized_activity for k in narrow_use)
@@ -195,7 +278,7 @@ def evaluate_karana(
                 }
             )
 
-    if not reasons and rule["nature"] == "mixed":
+    if not reasons and rule["nature"] == "mixed" and not rule.get("badra"):
         if any(k in normalized_activity for k in _MAJOR_AUSPICIOUS_KEYWORDS):
             warnings.append(
                 {
@@ -272,9 +355,11 @@ def evaluate_karana(
             "nature": rule["nature"],
             "guidance": rule["guidance"],
         },
+        "badra": badra,
+        "info": info_notes,
         "panchang": snapshot,
         "notes": [
-            "No gati-based partial-avoid window is defined for karana in the source guidance, unlike tithi/yoga.",
+            "Vishti (Badra) follows Session 8: rejected in Mrityu lok and in Badra Mukh; caution in Swarga/Patala lok and Puchh.",
             "The Krishna-Chaturdashi-through-Shukla-Pratipada avoid span is structurally covered by the fixed-karana narrow-use rule, since those four karanas only occur within that span.",
         ],
     }

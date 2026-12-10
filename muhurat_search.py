@@ -1,20 +1,42 @@
 """Date-range Muhurat search: rank candidate days for an occasion/activity.
 
-Every other muhurat endpoint answers "is this exact date/time good?" for one
-instant. This module answers "which days in this range are good?" by looping
-the existing per-day activity_engine.evaluate_activity() call across the
-range and ranking the results - no new astronomical computation, just
-scan + rank + present on top of what already exists.
+Each day is judged at sunrise (the tithi at sunrise rules the day, Session 2)
+with the per-day activity_engine.evaluate_activity() call, then the best time
+windows inside the day are found with muhurat_window.find_windows().
+
+Some rejections only hold for part of the day (a yoga's first gati, Badra, a
+gandanta junction, a nakshatra that changes at noon, ...). A day rejected only
+by those is kept when a clean window exists later in the day.
 """
 
 import datetime
 
 from activity_engine import evaluate_activity
+from muhurat_window import find_windows
 from occasions import resolve_activity_text
+from panchang_calculator import _resolve_location
 
 MAX_SEARCH_DAYS = 120
 DEFAULT_MAX_RESULTS = 10
 HARD_MAX_RESULTS = 50
+
+# Rules that change within the day; a window can still be clean.
+INTRADAY_RULE_IDS = {
+    "PAKSHA_RANDRA",
+    "TITHI_GANDANTA",
+    "GANDANT_NAKSHATRA",
+    "YOGA_EARLY_GATI_BLOCK",
+    "YOGA_ALWAYS_REJECT",
+    "YOGA_ACTIVITY_TRAVEL_AVOID",
+    "YOGA_ACTIVITY_LEGAL_AVOID",
+    "BADRA_MUKH",
+    "BADRA_MRITYU_LOK",
+    "KARANA_FIXED_REJECT",
+    "NINDIT_TITHI_NAKSHATRA",
+    "MASS_SHUNYA_NAKSHATRA",
+    "TARA_BALA_UNFAVOURABLE",
+    "CHANDRA_BALA_CHANDRASHTAMA",
+}
 
 
 class MuhuratSearchError(ValueError):
@@ -38,13 +60,16 @@ def _collect_reasons(day_result: dict) -> list[str]:
         for bucket in ("reasons", "warnings", "supporting_signals"):
             for item in result.get(bucket, []):
                 message = item.get("message")
-                if message:
+                if message and message not in messages:
                     messages.append(message)
 
     tara_bala = day_result.get("tara_bala")
     if tara_bala:
         state = "favourable" if tara_bala["favourable"] else "unfavourable"
         messages.append(f"Tara Bala: {tara_bala['tara_name']} ({state})")
+    chandra = day_result.get("chandra_bala")
+    if chandra:
+        messages.append(f"Chandra Bala: Moon {chandra['house_from_birth_moon']}th from birth Moon ({chandra['strength']})")
 
     return messages
 
@@ -52,12 +77,12 @@ def _collect_reasons(day_result: dict) -> list[str]:
 def _evaluate_day(
     date_value: datetime.date,
     place: str,
-    latitude: float | None,
-    longitude: float | None,
-    timezone_offset_hours: float | None,
+    latitude: float,
+    longitude: float,
+    timezone_offset_hours: float,
     activity: str,
     mode: str,
-    birth_nakshatra: str | None,
+    birth: dict | None,
 ) -> dict:
     datetime_local = datetime.datetime.combine(date_value, datetime.time(12, 0)).isoformat()
     result = evaluate_activity(
@@ -69,25 +94,50 @@ def _evaluate_day(
         activity,
         mode,
         True,
-        birth_nakshatra,
+        birth.get("nakshatra") if birth else None,
+        birth.get("moon_rashi_1_12") if birth else None,
     )
     panchang = result.get("panchang", {})
+    score = int(result.get("score") or 0)
+    verdict = result.get("verdict")
+    reasons = _collect_reasons(result)
+    reason_ids = set(result.get("reason_ids", []))
+
+    windows: dict | None = None
+    intraday_only = verdict == "reject" and reason_ids and reason_ids <= INTRADAY_RULE_IDS
+    if verdict != "reject" or intraday_only:
+        windows = find_windows(date_value, latitude, longitude, timezone_offset_hours, activity, birth)
+        if not windows["windows"]:
+            if intraday_only:
+                verdict = "reject"
+            else:
+                verdict = "caution"
+                score = max(0, score - 10)
+                reasons.append("No clean time window in the daytime; check the hours carefully.")
+        elif intraday_only:
+            verdict = "caution"
+            score = max(0, score - 10)
+            reasons.insert(0, "Good only in the time window shown; the sunrise period has a dosha.")
 
     return {
         "date": date_value.isoformat(),
         "weekday_name": date_value.strftime("%A"),
-        "score": result.get("score"),
-        "grade": _grade_for_score(int(result.get("score") or 0)),
-        "verdict": result.get("verdict"),
+        "score": score,
+        "grade": _grade_for_score(score),
+        "verdict": verdict,
         "tags": {
             "vara_name": panchang.get("vara_name"),
             "tithi_name": panchang.get("tithi_name"),
+            "paksha": panchang.get("paksha"),
             "nakshatra_name": panchang.get("nakshatra_name"),
             "yoga_name": panchang.get("yoga_name"),
             "karana_name": panchang.get("karana_name"),
         },
-        "reasons": _collect_reasons(result),
+        "reasons": reasons,
         "tara_bala": result.get("tara_bala"),
+        "chandra_bala": result.get("chandra_bala"),
+        "windows": (windows or {}).get("windows", []),
+        "avoided_today": (windows or {}).get("avoided_today", []),
         "sunrise_local": panchang.get("sunrise_local"),
         "sunset_local": panchang.get("sunset_local"),
     }
@@ -107,6 +157,7 @@ def search_muhurat(
     category: str | None = None,
     subcategory: str | None = None,
     custom_activity_description: str | None = None,
+    birth: dict | None = None,
 ) -> dict:
     try:
         start_date = datetime.date.fromisoformat(date_from)
@@ -124,29 +175,36 @@ def search_muhurat(
     resolved_activity = resolve_activity_text(activity, category, subcategory, custom_activity_description)
     capped_max_results = max(1, min(max_results or DEFAULT_MAX_RESULTS, HARD_MAX_RESULTS))
 
+    # Resolve the place once so the per-day loop never repeats a geocode lookup.
+    lat, lon, tz, _tz_name, _source, _notes = _resolve_location(place or "", latitude, longitude, timezone_offset_hours)
+
+    if birth is None and birth_nakshatra:
+        birth = {"nakshatra": birth_nakshatra, "moon_rashi_1_12": None}
+
     day_results: list[dict] = []
     current = start_date
     while current <= end_date:
-        day_results.append(
-            _evaluate_day(current, place, latitude, longitude, timezone_offset_hours, resolved_activity, mode, birth_nakshatra)
-        )
+        day_results.append(_evaluate_day(current, place, lat, lon, tz, resolved_activity, mode, birth))
         current += datetime.timedelta(days=1)
 
     ranked = [day for day in day_results if day["verdict"] != "reject"]
-    ranked.sort(key=lambda day: day["score"], reverse=True)
+    ranked.sort(key=lambda day: (day["score"], bool(day["windows"])), reverse=True)
     top_results = ranked[:capped_max_results]
 
     return {
-        "version": "1.0.0",
+        "version": "1.1.0",
         "tool_name": "muhurat_search",
         "category": category,
         "subcategory": subcategory,
         "activity": resolved_activity,
         "date_range": {"from": date_from, "to": date_to, "days_scanned": span_days},
         "place": place,
+        "personalised": bool(birth),
+        "birth": birth,
         "results": top_results,
         "notes": [
             "results are sorted by score descending and exclude reject-verdict days",
+            "score uses the Session 8 weights; each day also lists its best time windows",
             f"date range capped at {MAX_SEARCH_DAYS} days per request",
         ],
     }

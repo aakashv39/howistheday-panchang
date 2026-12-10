@@ -7,6 +7,33 @@ from tithi_engine import evaluate_tithi
 from vara_engine import evaluate_vara
 from yoga_engine import evaluate_yoga
 
+# Session 8: "proper muhurat ke har ang ka phal" - relative strength of each factor.
+# Rejections still decide first (rule of rejection); these weights rank what is left.
+# Lagna (100) is applied in the time-window search, where the lagna actually changes.
+FACTOR_WEIGHTS = {
+    "tithi": 1,
+    "nakshatra": 4,
+    "vara": 8,
+    "karana": 16,
+    "yoga": 32,
+    "tara_bala": 160,
+    "chandra_bala": 100,
+}
+
+
+def weighted_score(factor_scores: dict[str, float | None]) -> int:
+    total_weight = 0
+    total = 0.0
+    for key, weight in FACTOR_WEIGHTS.items():
+        value = factor_scores.get(key)
+        if value is None:
+            continue
+        total_weight += weight
+        total += weight * float(value)
+    if total_weight == 0:
+        return 0
+    return int(round(total / total_weight))
+
 
 def evaluate_activity(
     datetime_local: str | None,
@@ -18,6 +45,7 @@ def evaluate_activity(
     mode: str,
     strict_mode: bool,
     birth_nakshatra: str | None = None,
+    birth_moon_rashi: int | None = None,
 ) -> dict:
     normalized_activity = (activity or "general").strip().lower() or "general"
 
@@ -32,101 +60,25 @@ def evaluate_activity(
         )
     )
 
-    tithi_result = evaluate_tithi(
-        datetime_local,
-        place,
-        latitude,
-        longitude,
-        timezone_offset_hours,
-        normalized_activity,
-        mode,
-    )
+    args = (datetime_local, place, latitude, longitude, timezone_offset_hours, normalized_activity, mode)
+    tithi_result = evaluate_tithi(*args)
+    vara_result = evaluate_vara(*args)
+    nakshatra_result = evaluate_nakshatra(*args, birth_nakshatra, birth_moon_rashi)
+    yoga_result = evaluate_yoga(*args)
+    karana_result = evaluate_karana(*args)
 
-    vara_result = evaluate_vara(
-        datetime_local,
-        place,
-        latitude,
-        longitude,
-        timezone_offset_hours,
-        normalized_activity,
-        mode,
-    )
-
-    nakshatra_result = evaluate_nakshatra(
-        datetime_local,
-        place,
-        latitude,
-        longitude,
-        timezone_offset_hours,
-        normalized_activity,
-        mode,
-        birth_nakshatra,
-    )
-
-    yoga_result = evaluate_yoga(
-        datetime_local,
-        place,
-        latitude,
-        longitude,
-        timezone_offset_hours,
-        normalized_activity,
-        mode,
-    )
-
-    karana_result = evaluate_karana(
-        datetime_local,
-        place,
-        latitude,
-        longitude,
-        timezone_offset_hours,
-        normalized_activity,
-        mode,
-    )
-
-    factor_results = {
-        "tithi": {
-            "status": "implemented",
-            "result": tithi_result,
-        },
-        "nakshatra": {
-            "status": "implemented",
-            "result": nakshatra_result,
-        },
-        "vara": {
-            "status": "implemented",
-            "result": vara_result,
-        },
-        "yoga": {
-            "status": "implemented",
-            "result": yoga_result,
-        },
-        "karana": {
-            "status": "implemented",
-            "result": karana_result,
-        },
+    results = {
+        "tithi": tithi_result,
+        "nakshatra": nakshatra_result,
+        "vara": vara_result,
+        "yoga": yoga_result,
+        "karana": karana_result,
     }
+    factor_results = {name: {"status": "implemented", "result": result} for name, result in results.items()}
 
-    all_reasons = (
-        tithi_result.get("reasons", [])
-        + nakshatra_result.get("reasons", [])
-        + vara_result.get("reasons", [])
-        + yoga_result.get("reasons", [])
-        + karana_result.get("reasons", [])
-    )
-    all_warnings = (
-        tithi_result.get("warnings", [])
-        + nakshatra_result.get("warnings", [])
-        + vara_result.get("warnings", [])
-        + yoga_result.get("warnings", [])
-        + karana_result.get("warnings", [])
-    )
-    all_supporting = (
-        tithi_result.get("supporting_signals", [])
-        + nakshatra_result.get("supporting_signals", [])
-        + vara_result.get("supporting_signals", [])
-        + yoga_result.get("supporting_signals", [])
-        + karana_result.get("supporting_signals", [])
-    )
+    all_reasons = [r for result in results.values() for r in result.get("reasons", [])]
+    all_warnings = [w for result in results.values() for w in result.get("warnings", [])]
+    all_supporting = [s for result in results.values() for s in result.get("supporting_signals", [])]
 
     reason_ids = [r["rule_id"] for r in all_reasons]
     verdict = "allow"
@@ -135,24 +87,24 @@ def evaluate_activity(
     elif all_warnings:
         verdict = "caution"
 
-    implemented_scores = [
-        int(tithi_result.get("score", 0)),
-        int(nakshatra_result.get("score", 0)),
-        int(vara_result.get("score", 0)),
-        int(yoga_result.get("score", 0)),
-        int(karana_result.get("score", 0)),
-    ]
-    score = int(round(sum(implemented_scores) / len(implemented_scores)))
+    tara = nakshatra_result.get("tara_bala")
+    chandra = nakshatra_result.get("chandra_bala")
+    factor_scores = {name: int(result.get("score", 0)) for name, result in results.items()}
+    factor_scores["tara_bala"] = (100 if tara["favourable"] else 0) if tara else None
+    factor_scores["chandra_bala"] = chandra["score"] if chandra else None
+    score = weighted_score(factor_scores)
 
     explanation = {
-        "summary": "activity evaluation uses tithi, nakshatra, vara, yoga, and karana engines",
+        "summary": "rejection-first; remaining days ranked with the Session 8 weights",
+        "weights": FACTOR_WEIGHTS,
+        "factor_scores": factor_scores,
         "hard_reject_count": len(all_reasons),
         "warning_count": len(all_warnings),
         "supporting_signal_count": len(all_supporting),
     }
 
     return {
-        "version": "1.0.0",
+        "version": "1.1.0",
         "tool_name": "muhurat_activity_evaluate",
         "activity": normalized_activity,
         "mode": mode,
@@ -161,11 +113,12 @@ def evaluate_activity(
         "score": score,
         "reason_ids": reason_ids,
         "factor_results": factor_results,
-        "tara_bala": nakshatra_result.get("tara_bala"),
+        "tara_bala": tara,
+        "chandra_bala": chandra,
         "panchang": snapshot,
         "explanation": explanation,
         "notes": [
-            "contract is stable for progressive factor-engine integration",
-            "decision gate uses tithi, nakshatra, vara, yoga, and karana engines",
+            "decision gate uses tithi, nakshatra, vara, yoga, and karana engines plus Tara/Chandra Bala when birth details are given",
+            "score uses Session 8 weights: tithi 1, nakshatra 4, vara 8, karana 16, yoga 32, tara 160, chandra 100",
         ],
     }

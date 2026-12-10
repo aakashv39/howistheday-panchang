@@ -1,7 +1,92 @@
 import datetime
 from dataclasses import asdict
 
+import astro_time
 from panchang_calculator import build_panchang_snapshot
+
+# Session 2: nature, lord and group (Nanda/Bhadra/Jaya/Rikta/Purna) of each tithi.
+# Key is base tithi 1-15; 30 is Amavasya.
+TITHI_DETAILS: dict[int, dict] = {
+    1: {"group": "Nanda", "lord": "Agni", "nature": "growth, rise"},
+    2: {"group": "Bhadra", "lord": "Brahma", "nature": "good for auspicious work"},
+    3: {"group": "Jaya", "lord": "Gauri", "nature": "gives power"},
+    4: {"group": "Rikta", "lord": "Ganesha", "nature": "obstacles, losses"},
+    5: {"group": "Purna", "lord": "Naga", "nature": "wealth"},
+    6: {"group": "Nanda", "lord": "Kartikeya", "nature": "fame"},
+    7: {"group": "Bhadra", "lord": "Surya", "nature": "friendly"},
+    8: {"group": "Jaya", "lord": "Shiva", "nature": "conflict"},
+    9: {"group": "Rikta", "lord": "Durga", "nature": "aggression"},
+    10: {"group": "Purna", "lord": "Yama", "nature": "gentle; all work gets done"},
+    11: {"group": "Nanda", "lord": "Vishvedeva", "nature": "enjoyment, fulfilment"},
+    12: {"group": "Bhadra", "lord": "Vishnu", "nature": "fame, good qualities"},
+    13: {"group": "Jaya", "lord": "Kamadeva", "nature": "victory"},
+    14: {"group": "Rikta", "lord": "Shiva", "nature": "aggressive, destructive"},
+    15: {"group": "Purna", "lord": "Chandra", "nature": "sober, gentle"},
+    30: {"group": "Purna", "lord": "Pitru", "nature": "for ancestors; no shubh work"},
+}
+
+# Session 2 "Karya in thithi": work each group suits.
+GROUP_ACTIVITY_KEYWORDS: dict[str, set[str]] = {
+    "Nanda": {"puja", "clothes", "jewel", "music", "song", "social", "gathering", "party", "home comfort"},
+    "Bhadra": {"vehicle", "car ", "marriage", "wedding", "vivah", "travel", "journey", "education", "study", "job", "promotion"},
+    "Jaya": {"court", "legal", "competition", "exam", "rally", "debate", "dispute"},
+    "Purna": {"house", "construction", "marriage", "wedding", "travel", "vehicle", "land", "property"},
+}
+
+# Session 3: tithi-specific work to do / avoid (base tithi 1-15).
+TITHI_ACTIVITY_GOOD: dict[int, set[str]] = {
+    1: {"travel", "griha pravesh", "housewarming"},
+    2: {"marriage", "wedding", "promotion", "job", "jewel", "ornament", "fasting"},
+    3: {"court", "legal", "competition", "annaprashan", "first feeding"},
+    5: {"auspicious"},
+    6: {"clothes", "fame"},
+    7: {"marriage", "wedding", "promotion", "job", "jewel"},
+    10: {"auspicious", "marriage", "travel", "business"},
+    11: {"religious", "dharma", "house", "travel"},
+    12: {"auspicious", "growth"},
+    13: {"competition", "court", "legal", "administration", "debate"},
+    15: {"travel", "marriage", "wedding", "mangal"},
+}
+TITHI_ACTIVITY_AVOID: dict[int, set[str]] = {
+    1: {"construction", "build", "expense", "spending"},
+    5: {"lend", "loan", "give money"},
+    6: {"travel", "journey", "trip"},
+    12: {"travel", "journey", "trip", "griha pravesh", "housewarming"},
+}
+
+# Session 3: each tithi group is strongest on one weekday (vara_1_7, Sunday=1).
+GROUP_SIDDHA_VARA = {"Nanda": 6, "Bhadra": 4, "Jaya": 3, "Rikta": 7, "Purna": 5}
+
+# Session 1/3: Manuadi tithis as (amanta month, tithi_1_30).
+MANUADI_TITHIS = {
+    ("Chaitra", 3), ("Chaitra", 15), ("Kartik", 12), ("Kartik", 15), ("Ashadha", 10), ("Ashadha", 15),
+    ("Jyeshtha", 15), ("Phalguna", 15), ("Ashwin", 9), ("Magha", 7), ("Paush", 11), ("Bhadrapada", 3),
+    ("Shravan", 30), ("Shravan", 23),
+}
+# Yugadi tithis (the day each yuga began). Dwapara/Kali follow the standard texts,
+# since the notes mark those two as "check again".
+YUGADI_TITHIS = {("Kartik", 9): "Satya", ("Vaishakh", 3): "Treta", ("Magha", 30): "Dwapara", ("Bhadrapada", 28): "Kali"}
+
+# Session 2/5 gandanta: last gati of Purna tithis, first gati of Nanda tithis.
+NANDA_BASE = {1, 6, 11}
+PURNA_BASE = {5, 10, 15}
+
+
+def tithi_strength(paksha: str, base_tithi: int) -> str:
+    """Session 2: Shukla 1-5 adham, 6-10 madhya, 11-15 uttam; Krishna the reverse."""
+    band = 0 if base_tithi <= 5 else (1 if base_tithi <= 10 else 2)
+    order = ["adham", "madhya", "uttam"] if paksha == "Shukla" else ["uttam", "madhya", "adham"]
+    return order[band]
+
+
+def tithi_details(tithi_1_30: int, paksha: str) -> dict:
+    base = ((tithi_1_30 - 1) % 15) + 1
+    info = TITHI_DETAILS[30 if tithi_1_30 == 30 else base]
+    return {**info, "strength": tithi_strength(paksha, base)}
+
+
+def _matches(activity: str, keywords: set[str]) -> list[str]:
+    return sorted(k.strip() for k in keywords if k in activity)
 
 # Paksha-randra windows from notes: avoid early gati of these tithis.
 PAKSHA_RANDRA_BLOCKED_GATI = {
@@ -142,6 +227,29 @@ def evaluate_tithi(
                 "severity": "hard_reject",
                 "message": "Chaturthi, Ashtami, Navami, Chaturdashi and Amavasya are rejected for shubh start work.",
                 "context": {"base_tithi": base_tithi, "tithi_1_30": tithi_1_30},
+            }
+        )
+
+    # Rule 1b (Session 7): Krishna Chaturdashi through Shukla Pratipada is avoided.
+    if tithi_1_30 == 1:
+        reasons.append(
+            {
+                "rule_id": "SHUKLA_PRATIPADA_AVOID",
+                "severity": "hard_reject",
+                "message": "Krishna Chaturdashi to Shukla Pratipada is completely avoided for shubh work.",
+                "context": {"tithi_1_30": tithi_1_30},
+            }
+        )
+
+    # Rule 1c (Session 2/5): tithi gandanta - last gati of Purna, first gati of Nanda tithis.
+    gati_in_tithi = _approx_gati_elapsed(snapshot)
+    if (base_tithi in PURNA_BASE and gati_in_tithi >= 59.0) or (base_tithi in NANDA_BASE and gati_in_tithi < 1.0):
+        reasons.append(
+            {
+                "rule_id": "TITHI_GANDANTA",
+                "severity": "hard_reject",
+                "message": "Tithi gandanta: the last gati of a Purna tithi and the first gati of a Nanda tithi are avoided.",
+                "context": {"base_tithi": base_tithi, "gati_elapsed_approx": round(gati_in_tithi, 2)},
             }
         )
 
@@ -316,6 +424,76 @@ def evaluate_tithi(
             }
         )
 
+    details = tithi_details(tithi_1_30, paksha)
+    group = details["group"]
+
+    # Rule 10 (Session 2/3): tithi group and tithi-specific work.
+    group_hits = _matches(normalized_activity, GROUP_ACTIVITY_KEYWORDS.get(group, set()))
+    if group_hits and tithi_1_30 != 30:
+        supporting_signals.append(
+            {
+                "rule_id": "TITHI_GROUP_ACTIVITY_MATCH",
+                "message": f"{group} tithi suits this work ({', '.join(group_hits)}).",
+                "context": {"group": group, "matched": group_hits},
+            }
+        )
+    good_hits = _matches(normalized_activity, TITHI_ACTIVITY_GOOD.get(base_tithi, set()))
+    if good_hits and tithi_1_30 != 30:
+        supporting_signals.append(
+            {
+                "rule_id": "TITHI_ACTIVITY_MATCH",
+                "message": f"{snapshot['tithi_name']} is recommended for this work ({', '.join(good_hits)}).",
+                "context": {"base_tithi": base_tithi, "matched": good_hits},
+            }
+        )
+    avoid_hits = _matches(normalized_activity, TITHI_ACTIVITY_AVOID.get(base_tithi, set()))
+    if avoid_hits:
+        warnings.append(
+            {
+                "rule_id": "TITHI_ACTIVITY_AVOID",
+                "severity": "warning",
+                "message": f"{snapshot['tithi_name']} is not advised for this work ({', '.join(avoid_hits)}).",
+                "context": {"base_tithi": base_tithi, "matched": avoid_hits},
+            }
+        )
+
+    # Rule 11 (Session 3): a tithi group on its own weekday is a strong combination.
+    if GROUP_SIDDHA_VARA.get(group) == int(snapshot["vara_1_7"]) and not reasons:
+        supporting_signals.append(
+            {
+                "rule_id": "TITHI_VARA_SIDDHA",
+                "message": f"{group} tithi on {snapshot['vara_name']} is a strong combination.",
+                "context": {"group": group, "vara_name": snapshot["vara_name"]},
+            }
+        )
+
+    # Rule 12 (Session 1/3): Manuadi and Yugadi tithis (amanta month).
+    lunar = astro_time.lunar_month(astro_time.to_utc(local_source, float(snapshot["source_timezone_offset_hours"])))
+    special_key = (lunar["amanta"], tithi_1_30)
+    special_name = None
+    if special_key in YUGADI_TITHIS:
+        special_name = f"Yugadi tithi ({YUGADI_TITHIS[special_key]} yuga)"
+    elif special_key in MANUADI_TITHIS:
+        special_name = "Manuadi tithi"
+    if special_name:
+        if any(k in normalized_activity for k in {"education", "study", "learning", "upanayan", "vidya"}):
+            warnings.append(
+                {
+                    "rule_id": "MANUADI_YUGADI_EDUCATION",
+                    "severity": "warning",
+                    "message": f"{special_name}: traditionally no new study is started on this day.",
+                    "context": {"lunar_month": lunar["amanta"], "tithi_1_30": tithi_1_30},
+                }
+            )
+        else:
+            supporting_signals.append(
+                {
+                    "rule_id": "MANUADI_YUGADI_TITHI",
+                    "message": f"{special_name}: good for puja, daan and ancestor rites.",
+                    "context": {"lunar_month": lunar["amanta"], "tithi_1_30": tithi_1_30},
+                }
+            )
+
     verdict = "allow"
     if reasons:
         verdict = "reject"
@@ -323,6 +501,8 @@ def evaluate_tithi(
         verdict = "caution"
 
     score = 100 - (len(reasons) * 30) - (len(warnings) * 8) + (len(supporting_signals) * 4)
+    # Session 2: uttam / madhya / adham by paksha.
+    score += {"uttam": 6, "madhya": 0, "adham": -6}[details["strength"]]
     score = max(0, min(100, score))
 
     return {
@@ -334,9 +514,12 @@ def evaluate_tithi(
         "reasons": reasons,
         "warnings": warnings,
         "supporting_signals": supporting_signals,
+        "tithi": {**details, "name": snapshot["tithi_name"], "paksha": paksha, "tithi_1_30": tithi_1_30,
+                  "lunar_month": lunar},
         "panchang": snapshot,
         "notes": [
             "rejection-first logic applied",
+            "Manuadi/Yugadi use amanta month names",
             "paksha-randra elapsed gati uses angular approximation",
             "avam/tristrik tithi-ending count uses 4-hour same-day sampling, an approximation rather than an exact boundary search",
         ],
