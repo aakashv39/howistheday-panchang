@@ -12,6 +12,7 @@ import datetime
 import astro_time
 import findyourrdaymethod1 as f1
 import kaal_engine
+import planet_rules
 import lagna_rules
 import special_rules as sr
 from karana_engine import (
@@ -232,6 +233,29 @@ def build_day_details(
                 current_hora = h
                 break
 
+    # ---- Session 11: choghadiya, planet rules, sankranti window ----------------
+    chog_list = kaal_engine.choghadiyas(vara, sunrise, sunset, next_rise)
+    current_chog = None
+    if now_local:
+        current_chog = next((c for c in chog_list if datetime.datetime.fromisoformat(c["start"]) <= now_local
+                             < datetime.datetime.fromisoformat(c["end"])), None)
+    noon_utc = astro_time.to_utc(datetime.datetime.combine(date_value, datetime.time(12, 0)), tz)
+    jup = planet_rules.jupiter_state(noon_utc)
+    planet_status = {
+        "combust_near": planet_rules.combust_near(noon_utc),
+        "jupiter_sign": RASHI_NAMES[jup["jupiter_sign"] - 1],
+        "jupiter_in_leo": jup["in_leo"],
+        "jupiter_leo_allowed": jup["leo_allowed"],
+        "jupiter_debilitated": jup["debilitated"],
+        "muhurat_blocked": planet_rules.day_rejects(noon_utc),
+    }
+    sankranti_windows = [
+        {"moment": _iso(astro_time.to_local(w["moment"], tz)),
+         "start": _iso(astro_time.to_local(w["avoid_start"], tz)),
+         "end": _iso(astro_time.to_local(w["avoid_end"], tz))}
+        for w in planet_rules.sankranti_windows(astro_time.to_utc(sunrise, tz), astro_time.to_utc(next_rise, tz))
+    ]
+
     moon_rashi = int((moon % 360.0) / 30.0) + 1
     sun_rashi = int((sun % 360.0) / 30.0) + 1
     sankranti = int(astro_time.sun_moon(astro_time.to_utc(next_rise, tz))[0] / 30.0) != int(sun / 30.0)
@@ -281,6 +305,10 @@ def build_day_details(
         "muhurtas": kaal_engine.muhurtas(sunrise, sunset, next_rise),
         "horas": hora_list,
         "current_hora": current_hora,
+        "choghadiyas": chog_list,
+        "current_choghadiya": current_chog,
+        "planet_rules": planet_status,
+        "sankranti_windows": sankranti_windows,
         "notes": notes + [
             "elements listed from sunrise to next sunrise",
             "lunar month uses amanta naming with the purnimanta name alongside",

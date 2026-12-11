@@ -12,6 +12,8 @@ by those is kept when a clean window exists later in the day.
 import datetime
 
 import astro_time
+import phal
+import planet_rules
 import special_rules as sr
 from activity_engine import evaluate_activity
 from muhurat_window import find_windows
@@ -38,6 +40,7 @@ INTRADAY_RULE_IDS = {
     "MASS_SHUNYA_NAKSHATRA",
     "TARA_BALA_UNFAVOURABLE",
     "CHANDRA_BALA_CHANDRASHTAMA",
+    "SANKRANTI_AVOID",          # Session 11: only 16 gati either side (S11-9)
 }
 
 
@@ -76,6 +79,24 @@ def _collect_reasons(day_result: dict) -> list[str]:
     return messages
 
 
+FACTOR_ELEMENT = {"tithi": "tithi", "vara": "vara", "nakshatra": "nakshatra", "karana": "karana", "yoga": "yoga"}
+
+
+def _day_floor(day_result: dict) -> list[tuple[str, str, str]]:
+    """Whole-day doshas per element (e.g. Kshaya tithi, a weekday that does not
+    suit the work). Rules that change during the day are checked per moment
+    in muhurat_window instead, so they are left out here."""
+    floor: list[tuple[str, str, str]] = []
+    for name, factor in day_result.get("factor_results", {}).items():
+        element = FACTOR_ELEMENT.get(name)
+        if not element:
+            continue
+        for item in (factor.get("result") or {}).get("reasons", []):
+            if item.get("rule_id") not in INTRADAY_RULE_IDS and item.get("message"):
+                floor.append((element, "bad", item["message"]))
+    return floor
+
+
 def _special_at_sunrise(date_value: datetime.date, latitude: float, longitude: float, tz: float) -> dict | None:
     """Sessions 9-10 rules at sunrise (the day's ruling moment)."""
     sunrise, _sunset, _notes = _compute_sunrise_sunset_local(date_value, latitude, longitude, tz)
@@ -84,8 +105,11 @@ def _special_at_sunrise(date_value: datetime.date, latitude: float, longitude: f
     rise_utc = astro_time.to_utc(sunrise.replace(tzinfo=None), tz)
     sun, moon = astro_time.sun_moon(rise_utc)
     t30, _name, _paksha, base = _compute_tithi((moon - sun) % 360.0)
-    return sr.day_summary(date_value, astro_time.vara_for_date(date_value), sun, moon, t30, base,
-                          astro_time.lunar_month(rise_utc)["amanta"])
+    summary = sr.day_summary(date_value, astro_time.vara_for_date(date_value), sun, moon, t30, base,
+                             astro_time.lunar_month(rise_utc)["amanta"])
+    noon_utc = astro_time.to_utc(datetime.datetime.combine(date_value, datetime.time(12, 0)), tz)
+    summary["planet_rejects"] = planet_rules.day_rejects(noon_utc)          # Session 11
+    return summary
 
 
 def _special_messages(special: dict, activity: str) -> tuple[list[str], list[str], bool]:
@@ -94,6 +118,7 @@ def _special_messages(special: dict, activity: str) -> tuple[list[str], list[str
     notes: list[str] = []
     if special["holashtak"]:
         rejects.append("Holashtak (Phalgun Shukla 8 to Purnima): avoid all ceremonies.")
+    rejects.extend(special.get("planet_rejects") or [])
     sm = special["sun_moon_yoga"]
     if sm["ravi"]:
         notes.append("Ravi yoga at sunrise: very favourable, any work can be done.")
@@ -161,10 +186,15 @@ def _evaluate_day(
         reason_ids = set()  # whole-day rejection: no time window can save it
         score = min(score, 20)
 
+    # Every day is scored by the Session 8 phal weights, so the user can still
+    # choose the best available time when no window is fully clean.
+    scan = find_windows(date_value, latitude, longitude, timezone_offset_hours, activity, birth,
+                        day_floor=_day_floor(result))
+
     windows: dict | None = None
     intraday_only = verdict == "reject" and reason_ids and reason_ids <= INTRADAY_RULE_IDS
     if (verdict != "reject" or intraday_only) and not special_rejects:
-        windows = find_windows(date_value, latitude, longitude, timezone_offset_hours, activity, birth)
+        windows = scan
         if not windows["windows"]:
             if intraday_only or special_intraday:
                 verdict = "reject"
@@ -201,10 +231,30 @@ def _evaluate_day(
         "tara_bala": result.get("tara_bala"),
         "chandra_bala": result.get("chandra_bala"),
         "windows": (windows or {}).get("windows", []),
+        "options": scan.get("options", []),
+        "day_doshas": special_rejects,
         "avoided_today": (windows or {}).get("avoided_today", []),
         "sunrise_local": panchang.get("sunrise_local"),
         "sunset_local": panchang.get("sunset_local"),
     }
+
+
+def rank_options(day_results: list[dict], limit: int, per_day: int = 2) -> list[dict]:
+    """Best phal options across the range: most points first, then fewer
+    whole-day doshas (planet rules, Holashtak, ...), then the earlier date.
+    At most `per_day` options from one date so the list covers more days."""
+    pool: list[dict] = []
+    for day in day_results:
+        for opt in day.get("options", [])[:per_day]:
+            pool.append({
+                "date": day["date"],
+                "weekday_name": day["weekday_name"],
+                "tags": day["tags"],
+                "day_doshas": day.get("day_doshas", []),
+                **opt,
+            })
+    pool.sort(key=lambda o: (-o["points"], len(o["day_doshas"]), o["date"], o["start"]))
+    return pool[:limit]
 
 
 def search_muhurat(
@@ -254,6 +304,7 @@ def search_muhurat(
     ranked = [day for day in day_results if day["verdict"] != "reject"]
     ranked.sort(key=lambda day: (day["score"], bool(day["windows"])), reverse=True)
     top_results = ranked[:capped_max_results]
+    options = rank_options(day_results, capped_max_results)
 
     return {
         "version": "1.1.0",
@@ -266,7 +317,13 @@ def search_muhurat(
         "personalised": bool(birth),
         "birth": birth,
         "results": top_results,
+        "options": options,
+        "phal_weights": dict(phal.WEIGHTS),
+        "phal_order": list(phal.ELEMENTS),
         "notes": [
+            "options: every time of the range scored by the Session 8 phal weights "
+            "(tithi 1, vara 4, nakshatra 8, yoga 16, karana 32, Tara Bala 160, Chandra Bala 100, lagna 100); "
+            "best first; the user chooses",
             "results are sorted by score descending and exclude reject-verdict days",
             "score is weighted; each day also lists its best time windows",
             f"date range capped at {MAX_SEARCH_DAYS} days per request",

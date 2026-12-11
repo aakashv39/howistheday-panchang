@@ -281,7 +281,7 @@ def evaluate_tithi(
             {
                 "rule_id": "SANKRANTI_AVOID",
                 "severity": "hard_reject",
-                "message": "Sankranti day is avoided for shubh muhurat.",
+                "message": "Sankranti today: 16 gati (6 h 24 min) before and after the Sun's sign change are avoided.",
                 "context": {"sankranti_day": True},
             }
         )

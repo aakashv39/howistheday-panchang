@@ -10,12 +10,13 @@ from yoga_engine import evaluate_yoga
 # Session 8: "proper muhurat ke har ang ka phal" - relative strength of each factor.
 # Rejections still decide first (rule of rejection); these weights rank what is left.
 # Lagna (100) is applied in the time-window search, where the lagna actually changes.
+# Points follow the checking order tithi, vara, nakshatra, yoga, karana (P2).
 FACTOR_WEIGHTS = {
     "tithi": 1,
-    "nakshatra": 4,
-    "vara": 8,
-    "karana": 16,
-    "yoga": 32,
+    "vara": 4,
+    "nakshatra": 8,
+    "yoga": 16,
+    "karana": 32,
     "tara_bala": 160,
     "chandra_bala": 100,
 }
@@ -119,6 +120,6 @@ def evaluate_activity(
         "explanation": explanation,
         "notes": [
             "decision gate uses tithi, nakshatra, vara, yoga, and karana engines plus Tara/Chandra Bala when birth details are given",
-            "score weights: tithi 1, nakshatra 4, vara 8, karana 16, yoga 32, tara 160, chandra 100",
+            "score weights: tithi 1, vara 4, nakshatra 8, yoga 16, karana 32, tara 160, chandra 100",
         ],
     }

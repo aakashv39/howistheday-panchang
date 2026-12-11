@@ -151,3 +151,74 @@ def horas(vara_1_7: int, sunrise: datetime.datetime, sunset: datetime.datetime, 
         items.append({"number": n, "planet": planet, "start": s.isoformat(timespec="seconds"), "end": e.isoformat(timespec="seconds"),
                       "guidance": PLANET_GUIDANCE.get(planet, [])})
     return items
+
+
+# ── Session 11: Choghadiya ────────────────────────────────────────────────────
+# Day and night are each split into 8 parts (about 4 gati each). Planets other than
+# Rahu and Ketu rule them. The first day part belongs to the weekday lord, and so
+# does the 8th. The day runs in CHOGHADIYA_ORDER; the night starts with the 6th
+# day choghadiya and moves 5 places each time (S11-1, S11-2).
+CHOGHADIYA_ORDER = ["Sun", "Venus", "Mercury", "Moon", "Saturn", "Jupiter", "Mars"]
+NIGHT_STEP = 5
+CHOGHADIYA = {
+    "Moon": {"name": "Amrit", "nature": "shubh", "meaning": "very auspicious",
+             "good_for": ["all auspicious work"]},
+    "Jupiter": {"name": "Shubh", "nature": "shubh", "meaning": "auspicious, highly benefic",
+                "good_for": ["investment", "long-term planning", "education", "long-term work"]},
+    "Mercury": {"name": "Labh", "nature": "shubh", "meaning": "auspicious, gain",
+                "good_for": ["business dealing", "training", "education", "financial decisions", "trading"]},
+    "Venus": {"name": "Char", "nature": "shubh", "meaning": "auspicious, movement",
+              "good_for": ["travel", "movement", "ongoing or continuous work"]},
+    "Sun": {"name": "Udveg", "nature": "ashubh", "meaning": "anxiety, obstacles, restlessness",
+            "good_for": ["government work"], "avoid": ["important or big decisions", "interviews"]},
+    "Saturn": {"name": "Kaal", "nature": "ashubh", "meaning": "delay and struggle, work repeats",
+               "good_for": [], "avoid": ["new work"]},
+    "Mars": {"name": "Rog", "nature": "ashubh", "meaning": "health issues, conflicts",
+             "good_for": ["defeating enemies", "taking medicine", "treatment"], "avoid": ["new work"]},
+}
+# Activity words that turn an ashubh choghadiya into a suitable one (S11-3)
+CHOGHADIYA_EXCEPTIONS = {
+    "Sun": ("government", "govt", "sarkari", "official"),
+    "Mars": ("medicine", "treatment", "surgery", "operation", "enemy", "enemies", "court", "police", "competition"),
+}
+# Activity words that a shubh choghadiya especially suits
+CHOGHADIYA_SUITS = {
+    "Jupiter": ("invest", "education", "study", "learning", "long-term", "planning", "property", "marriage"),
+    "Mercury": ("business", "trade", "trading", "shop", "training", "finance", "financial", "money", "deal"),
+    "Venus": ("travel", "journey", "trip", "vehicle", "movement", "transport"),
+}
+
+
+def choghadiyas(vara_1_7: int, sunrise: datetime.datetime, sunset: datetime.datetime,
+                next_sunrise: datetime.datetime | None) -> list[dict]:
+    first = CHOGHADIYA_ORDER.index(WEEKDAY_LORD[vara_1_7])
+    items: list[dict] = []
+    day_span = (sunset - sunrise) / 8
+    for i in range(8):
+        planet = CHOGHADIYA_ORDER[(first + i) % 7]
+        s = sunrise + day_span * i
+        items.append({"number": i + 1, "part": "day", "planet": planet, **CHOGHADIYA[planet],
+                      "start": s.isoformat(timespec="seconds"), "end": (s + day_span).isoformat(timespec="seconds")})
+    if next_sunrise:
+        night_span = (next_sunrise - sunset) / 8
+        idx = first + 5                                   # the 6th day choghadiya
+        for i in range(8):
+            planet = CHOGHADIYA_ORDER[idx % 7]
+            s = sunset + night_span * i
+            items.append({"number": i + 9, "part": "night", "planet": planet, **CHOGHADIYA[planet],
+                          "start": s.isoformat(timespec="seconds"), "end": (s + night_span).isoformat(timespec="seconds")})
+            idx += NIGHT_STEP
+    return items
+
+
+def choghadiya_effect(planet: str, activity_text: str) -> tuple[str | None, str | None]:
+    """(bonus, caution) of a choghadiya for an activity (S11-3, S11-4)."""
+    c = CHOGHADIYA[planet]
+    words = activity_text.lower()
+    if c["nature"] == "ashubh":
+        if any(w in words for w in CHOGHADIYA_EXCEPTIONS.get(planet, ())):
+            return f"{c['name']} choghadiya (suits this work)", None
+        return None, f"{c['name']} choghadiya"
+    if any(w in words for w in CHOGHADIYA_SUITS.get(planet, ())):
+        return f"{c['name']} choghadiya (suits this work)", None
+    return f"{c['name']} choghadiya", None

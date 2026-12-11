@@ -11,6 +11,39 @@ Each choice is listed below with where it lives in the code.
 
 When an item is answered, update its status here, change the code if needed and add a test in `tests/`.
 
+## Ranking by phal (Session 8) and Session 12 (added 11 Dec 2026)
+
+Product decision (11 Dec 2026): a perfect muhurat is rare, so every time is scored by phal points (Session 8, in the order of P2) and the user chooses. Elements are always checked and shown in this order: tithi, vara, nakshatra, yoga, karana, Tara Bala, Chandra Bala, then lagna (from the bigger element down to the exact muhurat). Search results now include `options` (ranked) next to the strict `results`.
+
+| # | Topic | What the notes say | What the engine does | Code | Status |
+|---|---|---|---|---|---|
+| P1 | Points per element | Doc: Tithi 1, Nakshatra 4, Vara 8, Karana 16, Yoga 32, Tara Bala 160, Chandra Bala 100, Lagna 100 (order changed by P2). | Clean element = full weight; "use with care" = half; dosha = 0. Without birth details the maximum is 161; with them, 421. | `phal.py` | Open |
+| P2 | Order vs weights | The order asked for is tithi, **vara, nakshatra, yoga, karana**, Tara Bala, Chandra Bala, with "points increasing as we go lower". The doc weights give nakshatra 4, vara 8, karana 16, yoga 32. | **Decided 11 Dec 2026:** points follow the order: tithi 1, vara 4, nakshatra 8, yoga 16, karana 32, Tara Bala 160, Chandra Bala 100, lagna 100. | `phal.ELEMENTS`, `phal.WEIGHTS`, `activity_engine.FACTOR_WEIGHTS` | Changed |
+| P3 | Grades | Not in the notes. | Share of the maximum: Uttam ≥ 90%, Madhyam ≥ 70%, Samanya ≥ 50%, else Weak. | `phal.GRADES` | Open |
+| P4 | Doshas outside the 8 elements | Planet rules (Session 11), Holashtak, panchak, Rahu Kaal etc. | Bad periods, Sankranti ±16 gati, Holashtak, panchak and 2+ bad Session 12 yogas are never offered. Planet rules (combust, Jupiter in Leo / Capricorn) are shown as `day_doshas` and rank an option lower only among equal points. | `muhurat_window._instant` (`never`), `muhurat_search.rank_options` | Open |
+| S12-1 | Weekday + tithi yogas | Siddha (good); Mrityu, Krakach, Samvartak, Dagdha, Vish, Hutashan (bad). Tithi numbers within the paksha. | Amavasya counts as 15 (like Purnima). | `vara_yogas.py` | Open |
+| S12-2 | Hutashan yoga | "not good for travel". | Counted as a bad yoga **only for travel**. | `vara_yogas.HUTASHAN` | Open |
+| S12-3 | Good and bad together | "sirf shubh yog hi manana hai"; "ek se adhik inauspicious yog … 100% drop". | A good yoga cancels any bad ones; one bad yoga = weekday element 0 points; two or more = time never offered. Both groups (with tithi, with nakshatra) are counted together, at each moment. | `vara_yogas.vara_yogas` | Open |
+| S12-4 | Amrit Siddhi exceptions | Tuesday: avoid soft work (griha pravesh, marriage, tod-phod); Thursday Pushya: avoid marriage; Saturday: avoid travel. | For those activities the yoga counts as **bad**, not just "not good". | `vara_yogas.AMRIT_EXCEPTIONS` | Open |
+| S12-5 | Rest of Session 12 | More yogas to come. | Not yet added. | — | Open |
+| S13 | Session 13 (Vedha, Latta, Paat dosh, karak, muhurat chart checks per activity) | Needs the person's birth chart and the chart of the chosen time. | **Not implemented yet**: planned as the personal / final check on the user's chosen option. | — | Open |
+
+## Session 11 (added 11 Dec 2026)
+
+Choghadiya, planet conditions that cancel a muhurat, and the Sankranti window. "Session 12" is only a heading so far.
+
+| # | Topic | What the notes say | What the engine does | Code | Status |
+|---|---|---|---|---|---|
+| S11-1 | Choghadiya: day order | Day and night in 8 parts each; the first day part is the weekday lord's and so is the 8th; sequence Sun, Venus, Mercury, Moon, Saturn, Jupiter, Mars. | As written. Gives the standard chart (Sunday: Udveg, Char, Labh, Amrit, Kaal, Shubh, Rog, Udveg). | `kaal_engine.choghadiyas` | Confirmed (matches the standard chart) |
+| S11-2 | Choghadiya: night order | "Night time ka sequence day ke 6 chodiya se start hota hai, **recheck once**." The step after the first night part is not given. | Night starts with the 6th day choghadiya, then moves **5 places** each time (standard chart: Sunday night Shubh, Amrit, Char, Rog, Kaal, Labh, Udveg, Shubh). | `kaal_engine.choghadiyas`, `NIGHT_STEP` | Open |
+| S11-3 | Bad choghadiya: block or caution | "Agar chogdiya se bad vakt like rahu kaal overlap karen to avoid, aur aacha time ho to kam shubh hota hai." | Rahu Kaal etc. already block. Udveg / Kaal / Rog make the time a **caution** ("Use with care"), not a block. Exceptions from the notes: Udveg suits government work; Rog suits medicine, treatment, defeating enemies (also court / police / competition). Amrit / Shubh / Labh / Char add a bonus, more when they suit the work; a hora of the same planet adds "Hora matches choghadiya". | `kaal_engine.choghadiya_effect`, `muhurat_window._instant` | Open |
+| S11-4 | Char choghadiya | "Koi aisa kaam nhi kar lena jo life long nhi karna ho." Unclear: avoid one-time work, or avoid work meant to last for life? | Char only gets a bonus for travel / vehicle / movement; it never blocks anything. | `kaal_engine.CHOGHADIYA_SUITS` | Open |
+| S11-5 | Combust orb | "Jupiter, Venus aur moon combust (5° from sun)". Standard orbs differ (about 11° Jupiter, 10° Venus, 12° Moon). | Uses **5°** for all three, sidereal longitudes. | `planet_rules.COMBUST_ORB_DEG` | Open |
+| S11-6 | Moon combust ±3 days | Avoid 3 days before and after combustion. For the Moon this is about **7 days around every new moon** (Krishna 12 to Shukla 3). | Applied as written to all three planets: the whole day is rejected. | `planet_rules.combust_near`, `muhurat_search._special_at_sunrise` | Open: confirm the Moon is meant |
+| S11-7 | Jupiter in Leo | Avoid; allowed only while the Sun transits Aries. Sidereal Jupiter is in Leo **1 Nov 2026 – 24 Jan 2027**, **26 Jun – 26 Nov 2027** and from **29 Feb 2028** (Aries exception: 14 Apr – 14 May 2028). | Applied as written: whole day rejected in those periods, so the Muhurat finder shows no dates then. | `planet_rules.jupiter_state`, `day_rejects` | Open: confirm, the effect is large |
+| S11-8 | Jupiter debilitated | Avoid muhurat. | Jupiter in sidereal Capricorn: whole day rejected. | `planet_rules.jupiter_state` | Open |
+| S11-9 | Sankranti | Session 2: a tithi falling at Sankranti is avoided. Session 11: "16 gati phele aur 16 gati baad". | Changed: no longer the whole day. The 16 gati (6 h 24 min) either side of the exact moment the Sun changes sign are blocked; the rest of the day can have windows. | `planet_rules.sankranti_windows`, `muhurat_window._instant`, `tithi_engine` rule 3 | Open |
+
 ## End of Session 10 (added 10 Dec 2026, second update)
 
 | # | Topic | What the notes say | What the engine does | Code | Status |

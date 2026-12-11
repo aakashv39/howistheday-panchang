@@ -58,10 +58,12 @@ def test_chandra_bala():
 
 
 def test_weighted_score_follows_session8_weights():
-    assert FACTOR_WEIGHTS["yoga"] == 32 and FACTOR_WEIGHTS["tara_bala"] == 160
-    # Yoga dominates tithi.
-    a = weighted_score({"tithi": 100, "nakshatra": 50, "vara": 50, "karana": 50, "yoga": 0})
-    b = weighted_score({"tithi": 0, "nakshatra": 50, "vara": 50, "karana": 50, "yoga": 100})
+    # P2: points follow the order tithi, vara, nakshatra, yoga, karana
+    assert [FACTOR_WEIGHTS[k] for k in ("tithi", "vara", "nakshatra", "yoga", "karana")] == [1, 4, 8, 16, 32]
+    assert FACTOR_WEIGHTS["tara_bala"] == 160
+    # Karana dominates tithi.
+    a = weighted_score({"tithi": 100, "nakshatra": 50, "vara": 50, "yoga": 50, "karana": 0})
+    b = weighted_score({"tithi": 0, "nakshatra": 50, "vara": 50, "yoga": 50, "karana": 100})
     assert b > a
 
 

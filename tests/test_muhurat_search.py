@@ -71,8 +71,8 @@ def test_search_covers_previously_uncovered_categories():
             "/api/muhurat/search",
             json={
                 "category": category_id,
-                "date_from": "2026-08-01",
-                "date_to": "2026-08-15",
+                "date_from": "2027-02-15",
+                "date_to": "2027-03-01",
                 "place": "Mumbai",
                 "latitude": 19.076,
                 "longitude": 72.8777,
@@ -134,8 +134,8 @@ def test_search_with_category_resolves_activity_text():
         "/api/muhurat/search",
         json={
             "category": "home_property",
-            "date_from": "2026-08-01",
-            "date_to": "2026-08-15",
+            "date_from": "2027-02-15",
+            "date_to": "2027-03-01",
             "place": "Mumbai",
             "latitude": 19.076,
             "longitude": 72.8777,
@@ -155,8 +155,8 @@ def test_search_with_subcategory_prepends_specific_phrase():
         json={
             "category": "marriage_relationship",
             "subcategory": "wedding_ceremony",
-            "date_from": "2026-08-01",
-            "date_to": "2026-08-15",
+            "date_from": "2027-02-15",
+            "date_to": "2027-03-01",
             "place": "Mumbai",
             "latitude": 19.076,
             "longitude": 72.8777,
@@ -179,8 +179,8 @@ def test_search_with_other_custom_category_classifies_free_text():
         json={
             "category": "other_custom",
             "custom_activity_description": "I want to launch my new online store",
-            "date_from": "2026-08-01",
-            "date_to": "2026-08-15",
+            "date_from": "2027-02-15",
+            "date_to": "2027-03-01",
             "place": "Mumbai",
             "latitude": 19.076,
             "longitude": 72.8777,
