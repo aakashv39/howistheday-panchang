@@ -92,9 +92,11 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict
     """(blocks, cautions, bonuses, phal state, hard blocks) at one moment.
 
     blocks/cautions/bonuses drive the strict "clean window" search. The phal
-    state scores the same rules by element (Session 8); hard blocks are the
-    times no option may use (Rahu Kaal and the other bad periods, Sankranti,
-    Holashtak, panchak, two or more bad Session 12 yogas)."""
+    state scores the five panchang elements plus Tara/Chandra Bala and lagna;
+    hard blocks are only the bad hours no option may use (Rahu Kaal and the
+    other bad periods, Sankranti 16 gati). Every other rule outside the
+    elements (Holashtak, panchak, ...) is listed with the option, never hides
+    the date."""
     blocks: list[str] = []
     cautions: list[str] = []
     bonuses: list[str] = []
@@ -113,6 +115,11 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict
         blocks.append(label)
         hard.append(label)
 
+    def listed(label: str) -> None:
+        """Blocks a strict window; for ranked options it is only listed."""
+        blocks.append(label)
+        cautions.append(label)
+
     for start, end, label in ctx["kaal"]:
         if start <= local_dt < end:
             never(label)
@@ -126,7 +133,7 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict
     gati_tithi = ((delta % 12.0) / 12.0) * 60.0
 
     if ctx["holashtak_month"] and 8 <= tithi_1_30 <= 15:
-        never("Holashtak")
+        listed("Holashtak")
     if base in ALWAYS_REJECT_BASE or tithi_1_30 in {1, 30}:
         bad("tithi", f"{paksha} {tithi_name}")
     if (base in PURNA_BASE and gati_tithi >= 59.0) or (base in NANDA_BASE and gati_tithi < 1.0):
@@ -167,14 +174,14 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict
         care("nakshatra", f"{pushkar} yoga")
     if sr.moon_panchak(moon):
         if sr.activity_matches(ctx["activity"], sr.MOON_PANCHAK_AVOID):
-            never("Panchak")
+            listed("Panchak")
         elif sr.activity_matches(ctx["activity"], ("travel", "journey", "trip")):
             cautions.append("Panchak (no travel towards south)")
 
     vy = vara_yogas.vara_yogas(ctx["vara"], base, nak_name, ctx["activity"])     # Session 12
     bonuses.extend(vy["good"])
     if vy["effect"] == "drop":
-        never(" + ".join(vy["bad"]))
+        bad("vara", " + ".join(vy["bad"]))
     elif vy["effect"] == "dosha":
         bad("vara", vy["bad"][0])
     baan = ctx["baan"]
@@ -184,7 +191,7 @@ def _instant(utc_dt: datetime.datetime, local_dt: datetime.datetime, ctx: dict
         at_sandhya = local_dt < ctx["sunrise"] + edge or local_dt >= ctx["sunset"] - edge
         # dawn/dusk = first/last day muhurta; night ones never hit a daytime window (S9-4)
         if when in ("day", "day_and_night") or (when == "dawn_and_dusk" and at_sandhya):
-            never(f"{baan['name']} panchak")
+            listed(f"{baan['name']} panchak")
 
     moon_rashi = int((moon % 360.0) / 30.0) + 1
     if KHARAB_RASHI_BY_MONTH.get(month) == RASHI_NAMES[moon_rashi - 1]:

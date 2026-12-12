@@ -9,18 +9,18 @@ DELHI = (28.6139, 77.209, 5.5)
 
 def test_phal_weights_and_order():
     assert phal.ELEMENTS[:7] == ("tithi", "vara", "nakshatra", "yoga", "karana", "tara_bala", "chandra_bala")
-    assert [phal.WEIGHTS[e] for e in phal.ELEMENTS] == [1, 4, 8, 16, 32, 160, 100, 100]   # P2: points follow the order
+    assert [phal.WEIGHTS[e] for e in phal.ELEMENTS] == [1, 4, 8, 16, 32, 160, 100, 160]   # P2: points follow the order
 
 
 def test_phal_score_full_half_none():
     st = phal.new_state()
-    assert phal.score(st, personal=False)["points"] == 161
-    assert phal.score(st, personal=True)["points"] == 421
+    assert phal.score(st, personal=False)["points"] == 221
+    assert phal.score(st, personal=True)["points"] == 481
     phal.mark(st, "lagna", "bad", "Prishthodaya lagna")
     phal.mark(st, "yoga", "care", "Shool yoga")
     phal.mark(st, "yoga", "good", "ignored")        # never raises a status
     res = phal.score(st, personal=False)
-    assert res["points"] == 161 - 100 - 8          # yoga 16, half
+    assert res["points"] == 221 - 160 - 8          # yoga 16, half
     assert res["grade"] == "Weak"
     yoga = next(e for e in res["elements"] if e["element"] == "yoga")
     assert yoga["status"] == "care" and yoga["why"] == ["Shool yoga"]
@@ -51,13 +51,13 @@ def test_options_exist_when_strict_search_finds_nothing():
     assert res["options"], "the user still gets the best available times"
     pts = [o["points"] for o in res["options"]]
     assert pts == sorted(pts, reverse=True)
-    assert all(o["max"] == 161 and o["day_doshas"] for o in res["options"])
+    assert all(o["max"] == 221 and o["day_doshas"] for o in res["options"])
 
 
 def test_options_with_birth_details_use_tara_and_chandra_bala():
     res = search_muhurat("marriage", "2027-02-15", "2027-02-28", "Delhi", *DELHI, None, 5, "sunrise_tithi",
                          birth={"nakshatra": "Rohini", "moon_rashi_1_12": 2})
-    assert res["options"] and all(o["max"] == 421 for o in res["options"])
+    assert res["options"] and all(o["max"] == 481 for o in res["options"])
     assert {e["element"] for e in res["options"][0]["elements"]} >= {"tara_bala", "chandra_bala"}
     for o in res["options"]:
         assert datetime.date.fromisoformat(o["date"]) >= datetime.date(2027, 2, 15)
