@@ -65,3 +65,9 @@ def test_result_8_is_worded_gently():
     shown = dp._shown({"result": "Death, fear, loss, major issue."}, details)
     assert "death" not in shown.lower()
     assert details["original_result"].startswith("Death")
+
+
+def test_my_day_card_never_says_death():
+    import my_day
+    assert all("death" not in v.lower() for v in my_day.METHOD1_RESULTS.values())
+    assert all("death" not in v.lower() for v in my_day.METHOD2_RESULTS.values())

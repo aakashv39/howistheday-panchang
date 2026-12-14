@@ -15,7 +15,9 @@ import findyourrdaymethod1 as f1
 from nakshatra_engine import evaluate_chandra_bala, evaluate_tara_bala
 from panchang_calculator import build_panchang_snapshot
 
-METHOD1_RESULTS = f1.RESULTS  # 1..9, from the notes' "Remainder" table
+# 1..9, from the notes' "Remainder" table. Customer-facing: 8 ("Death, ...") is worded
+# gently, as in day_prediction; we never show death as a forecast.
+METHOD1_RESULTS = {**f1.RESULTS, 8: "Fear, loss or a major problem is possible. Be very careful today."}
 METHOD1_GOOD = {2, 4, 5}
 
 METHOD2_RESULTS = {
