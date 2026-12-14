@@ -13,6 +13,7 @@ from activity_engine import evaluate_activity
 from birth_details import resolve_birth
 from muhurat_window import find_windows
 from my_day import evaluate_my_day
+from day_prediction import evaluate_day_prediction
 from panchang_calculator import _resolve_location
 from panchang_details import build_day_details
 from hora_engine import evaluate_hora
@@ -559,6 +560,29 @@ def my_day_api(request: MyDayRequest) -> dict:
     if not birth:
         raise HTTPException(status_code=400, detail="birth_datetime_local or birth_nakshatra is required")
     return evaluate_my_day(
+        birth,
+        request.datetime_local.replace(tzinfo=None).isoformat() if request.datetime_local else None,
+        request.place,
+        request.latitude,
+        request.longitude,
+        request.timezone_offset_hours,
+    )
+
+
+@app.post(
+    "/api/day-prediction",
+    summary="How is my day: the three personal day methods and their combined verdict",
+    description=(
+        "Runs Method 1, Method 2 and Method 3 (Navtara Chakra) on the user's birth details and "
+        "returns each outcome plus the verdict most methods agree on. Needs birth_datetime_local "
+        "(+ birth place/coordinates) or birth_nakshatra."
+    ),
+)
+def day_prediction_api(request: MyDayRequest) -> dict:
+    birth = _birth_from(request)
+    if not birth:
+        raise HTTPException(status_code=400, detail="birth_datetime_local or birth_nakshatra is required")
+    return evaluate_day_prediction(
         birth,
         request.datetime_local.replace(tzinfo=None).isoformat() if request.datetime_local else None,
         request.place,
