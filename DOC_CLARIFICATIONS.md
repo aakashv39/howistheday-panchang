@@ -101,3 +101,23 @@ Choghadiya, planet conditions that cancel a muhurat, and the Sankranti window. "
 ## Not a question (for reference)
 
 - **Ayanamsa:** Lahiri, set again in every worker thread (`findyourrdaymethod1.ensure_lahiri`). Before 10 Dec 2026 the API threads used Fagan/Bradley by mistake.
+
+## Tithi Pravesh (added 17 Dec 2026)
+
+Spec: `C:\Astroweathinsights\Tithi Pravesh.docx` (classes 1-4). Engine: `tithi_pravesh.py`, endpoint `POST /api/tithi-pravesh`.
+
+| # | Topic | What the notes say | What the engine does | Code | Status |
+|---|---|---|---|---|---|
+| TP-1 | Which moment is the TP | "jab sun aur moon same angular distance mein aate hai" | The exact return of the birth Sun-Moon angle while the Sun is in its birth sign; if it happens twice (or not at all), the one nearest the solar return. | `tp_moment` | Open |
+| TP-2 | Place of the TP chart | Not stated. | Where the person lives now (`place`/coordinates); the birth place if not given. | `build_tithi_pravesh` | Open |
+| TP-3 | Vaar at the TP moment | "Jis din hua" | Weekday counted from sunrise (before sunrise = previous day); hora from sunrise/sunset of that day. | `_vedic_day`, `_hora_lord` | Open |
+| TP-4 | Dagdha rashi effect | "living signification ko problem"; a retrograde planet stops it; in 6/8/12 it is good. | Houses counted from the TP lagna; living significations per house are the standard ones (house 4 mother, 7 spouse, 9 father, ...). | `DAGDHA_RASHI`, `HOUSE_PEOPLE` | Open |
+| TP-5 | Functional benefic / malefic | Used but not defined. | Trikona lord (1, 5, 9) = benefic; else lord of 3/6/8/11 = malefic (Sun and Moon carry no 8th-lord blemish); else neutral. | `functional_nature` | Open |
+| TP-6 | Jyotirlinga (class 3) | Sign list; Leo has no planet; Scorpio "Trimbakeshwar (Ghrishneshwar) not sure"; Pisces Trimbakeshwar. Which lagna? | Read for the TP lagna sign; Scorpio = Grishneshwar (Trimbakeshwar is Pisces). | `JYOTIRLINGA` | Open |
+| TP-7 | "Highly afflicted house" | Not defined. | A house occupied or aspected by 2+ natural malefics and no natural benefic; month number = house number. | `afflicted_houses` | Open |
+| TP-8 | Hora lord "natural karak tatva" | Not listed in the notes. | Standard karakatva per planet (`KARAKA`). | `KARAKA` | Open |
+| TP-9 | Aspects / connections | "aspects, placements" | Parashari aspects (all 7th; Mars 4, 8; Jupiter 5, 9; Saturn 3, 10), conjunction; Rahu/Ketu conjunction only. | `aspects`, `connected_planets` | Open |
+| TP-10 | Vaar/hora lord score | Class 3 table: natural, functional (birth and TP), placement, aspected by natural benefic, soft/cruel. | +1 / -1 per item; verdict very good (3+), good (1-2), mixed (0), difficult (<0). | `_planet_eval` | Open |
+| TP-11 | Nakshatra ahead / behind | Same = Brahma, ahead = Vishnu, behind = Rudra. | Ahead/behind from the TP Moon's longitude minus the birth Moon's. | `nakshatra_trend` | Open |
+| TP-12 | Lagna lords "mutually aache baithe" | Not defined. | Birth lagna lord counted from the TP lagna lord: 6, 8, 12 and 2 = harder year; others good. | `lagna_lords` | Open |
+| TP-13 | Not yet built | Ashtakavarga birth vs TP, Tithi Ashtottari dasha, divisional charts, monthly hora lord, daily chart. | Listed in `not_included`. | — | Open |
