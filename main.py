@@ -13,6 +13,7 @@ from activity_engine import evaluate_activity
 from birth_details import resolve_birth
 from muhurat_window import find_windows
 from my_day import evaluate_my_day
+from day_prediction import evaluate_day_prediction
 from panchang_calculator import _resolve_location
 from panchang_details import build_day_details
 from hora_engine import evaluate_hora
@@ -22,6 +23,7 @@ from nakshatra_engine import evaluate_nakshatra
 from occasions import ACTIVITY_CATEGORIES, resolve_activity_text
 from panchang_calculator import build_panchang_snapshot
 from tithi_engine import evaluate_tithi
+from tithi_pravesh import build_tithi_pravesh
 from vara_engine import evaluate_vara
 from yoga_engine import evaluate_yoga
 
@@ -217,6 +219,20 @@ class MyDayRequest(BaseModel):
     birth_latitude: float | None = None
     birth_longitude: float | None = None
     birth_timezone_offset_hours: float | None = None
+
+
+class TithiPraveshRequest(BaseModel):
+    birth_datetime_local: datetime.datetime
+    birth_place: str | None = None
+    birth_latitude: float | None = None
+    birth_longitude: float | None = None
+    birth_timezone_offset_hours: float | None = None
+    year: int | None = None                       # TP of this year; default: the TP year running on for_date
+    for_date: datetime.date | None = None         # default today
+    place: str | None = None                      # where the person lives now (default: birth place)
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone_offset_hours: float | None = None
 
 
 def _birth_from(request) -> dict | None:
@@ -567,6 +583,50 @@ def my_day_api(request: MyDayRequest) -> dict:
         request.timezone_offset_hours,
     )
 
+
+@app.post(
+    "/api/day-prediction",
+    summary="How is my day: the three personal day methods and their combined verdict",
+    description=(
+        "Runs Method 1, Method 2 and Method 3 (Navtara Chakra) on the user's birth details and "
+        "returns each outcome plus the verdict most methods agree on. Needs birth_datetime_local "
+        "(+ birth place/coordinates) or birth_nakshatra."
+    ),
+)
+def day_prediction_api(request: MyDayRequest) -> dict:
+    birth = _birth_from(request)
+    if not birth:
+        raise HTTPException(status_code=400, detail="birth_datetime_local or birth_nakshatra is required")
+    return evaluate_day_prediction(
+        birth,
+        request.datetime_local.replace(tzinfo=None).isoformat() if request.datetime_local else None,
+        request.place,
+        request.latitude,
+        request.longitude,
+        request.timezone_offset_hours,
+    )
+
+
+
+@app.post(
+    "/api/tithi-pravesh",
+    summary="Tithi Pravesh: the yearly chart when the birth tithi returns",
+    description=(
+        "Finds the moment the Sun-Moon angle of birth returns (Sun in its birth sign) for the given year, casts the TP "
+        "chart and reads it by 'Tithi Pravesh.docx': five elements and hora, dagdha rashis, tithi group, amsha, "
+        "nakshatra trend (Brahma/Vishnu/Rudra), vaar lord and hora lord, lagna lords, planets near the lagna, "
+        "afflicted houses, the important month and its 2.5 important days, monthly TP dates and the jyotirlinga."
+    ),
+)
+def tithi_pravesh_api(request: TithiPraveshRequest) -> dict:
+    try:
+        return build_tithi_pravesh(
+            request.birth_datetime_local.replace(tzinfo=None).isoformat(), request.birth_place or "",
+            request.birth_latitude, request.birth_longitude, request.birth_timezone_offset_hours,
+            request.year, request.for_date.isoformat() if request.for_date else None,
+            request.place, request.latitude, request.longitude, request.timezone_offset_hours)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=7860)

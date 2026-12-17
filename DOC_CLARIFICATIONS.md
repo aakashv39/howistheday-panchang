@@ -19,11 +19,12 @@ Product decision (11 Dec 2026): a perfect muhurat is rare, so every time is scor
 |---|---|---|---|---|---|
 | P1 | Points per element | Doc: Tithi 1, Nakshatra 4, Vara 8, Karana 16, Yoga 32, Tara Bala 160, Chandra Bala 100, Lagna 100 (order changed by P2). | Clean element = full weight; "use with care" = half; dosha = 0. Without birth details the maximum is 161; with them, 421. | `phal.py` | Open |
 | P2 | Order vs weights | The order asked for is tithi, **vara, nakshatra, yoga, karana**, Tara Bala, Chandra Bala, with "points increasing as we go lower". The doc weights give nakshatra 4, vara 8, karana 16, yoga 32. | **Decided 11 Dec 2026:** points follow the order: tithi 1, vara 4, nakshatra 8, yoga 16, karana 32, Tara Bala 160, Chandra Bala 100, lagna 100. | `phal.ELEMENTS`, `phal.WEIGHTS`, `activity_engine.FACTOR_WEIGHTS` | Changed |
+| P5 | Lagna points | Doc: Lagna 100. | **Decided 11 Dec 2026:** lagna = **160** points. Maximum 221 without birth details, 481 with them. | `phal.WEIGHTS` | Changed |
 | P3 | Grades | Not in the notes. | Share of the maximum: Uttam ≥ 90%, Madhyam ≥ 70%, Samanya ≥ 50%, else Weak. | `phal.GRADES` | Open |
-| P4 | Doshas outside the 8 elements | Planet rules (Session 11), Holashtak, panchak, Rahu Kaal etc. | Bad periods, Sankranti ±16 gati, Holashtak, panchak and 2+ bad Session 12 yogas are never offered. Planet rules (combust, Jupiter in Leo / Capricorn) are shown as `day_doshas` and rank an option lower only among equal points. | `muhurat_window._instant` (`never`), `muhurat_search.rank_options` | Open |
+| P4 | Doshas outside the 8 elements | Planet rules (Session 11), Holashtak, panchak, Rahu Kaal etc. | **Decided 11 Dec 2026:** dates come from the elements' points; every other rule is listed with the date and never hides it. Only bad hours (Rahu Kaal and the other periods, Sankranti ±16 gati) are left out of the suggested times. Holashtak and panchak are listed; planet rules (combust, Jupiter in Leo / Capricorn) are listed as `day_doshas` and rank an option lower only among equal points. | `muhurat_window._instant` (`never`), `muhurat_search.rank_options` | Open |
 | S12-1 | Weekday + tithi yogas | Siddha (good); Mrityu, Krakach, Samvartak, Dagdha, Vish, Hutashan (bad). Tithi numbers within the paksha. | Amavasya counts as 15 (like Purnima). | `vara_yogas.py` | Open |
 | S12-2 | Hutashan yoga | "not good for travel". | Counted as a bad yoga **only for travel**. | `vara_yogas.HUTASHAN` | Open |
-| S12-3 | Good and bad together | "sirf shubh yog hi manana hai"; "ek se adhik inauspicious yog … 100% drop". | A good yoga cancels any bad ones; one bad yoga = weekday element 0 points; two or more = time never offered. Both groups (with tithi, with nakshatra) are counted together, at each moment. | `vara_yogas.vara_yogas` | Open |
+| S12-3 | Good and bad together | "sirf shubh yog hi manana hai"; "ek se adhik inauspicious yog … 100% drop". | A good yoga cancels any bad ones; one or more bad yogas = weekday element 0 points (the doc's "100% drop" for two is listed, not applied as a hide: P4). Both groups (with tithi, with nakshatra) are counted together, at each moment. | `vara_yogas.vara_yogas` | Open |
 | S12-4 | Amrit Siddhi exceptions | Tuesday: avoid soft work (griha pravesh, marriage, tod-phod); Thursday Pushya: avoid marriage; Saturday: avoid travel. | For those activities the yoga counts as **bad**, not just "not good". | `vara_yogas.AMRIT_EXCEPTIONS` | Open |
 | S12-5 | Rest of Session 12 | More yogas to come. | Not yet added. | — | Open |
 | S13 | Session 13 (Vedha, Latta, Paat dosh, karak, muhurat chart checks per activity) | Needs the person's birth chart and the chart of the chosen time. | **Not implemented yet**: planned as the personal / final check on the user's chosen option. | — | Open |
@@ -100,3 +101,23 @@ Choghadiya, planet conditions that cancel a muhurat, and the Sankranti window. "
 ## Not a question (for reference)
 
 - **Ayanamsa:** Lahiri, set again in every worker thread (`findyourrdaymethod1.ensure_lahiri`). Before 10 Dec 2026 the API threads used Fagan/Bradley by mistake.
+
+## Tithi Pravesh (added 17 Dec 2026)
+
+Spec: `C:\Astroweathinsights\Tithi Pravesh.docx` (classes 1-4). Engine: `tithi_pravesh.py`, endpoint `POST /api/tithi-pravesh`.
+
+| # | Topic | What the notes say | What the engine does | Code | Status |
+|---|---|---|---|---|---|
+| TP-1 | Which moment is the TP | "jab sun aur moon same angular distance mein aate hai" | The exact return of the birth Sun-Moon angle while the Sun is in its birth sign; if it happens twice (or not at all), the one nearest the solar return. | `tp_moment` | Open |
+| TP-2 | Place of the TP chart | Not stated. | Where the person lives now (`place`/coordinates); the birth place if not given. | `build_tithi_pravesh` | Open |
+| TP-3 | Vaar at the TP moment | "Jis din hua" | Weekday counted from sunrise (before sunrise = previous day); hora from sunrise/sunset of that day. | `_vedic_day`, `_hora_lord` | Open |
+| TP-4 | Dagdha rashi effect | "living signification ko problem"; a retrograde planet stops it; in 6/8/12 it is good. | Houses counted from the TP lagna; living significations per house are the standard ones (house 4 mother, 7 spouse, 9 father, ...). | `DAGDHA_RASHI`, `HOUSE_PEOPLE` | Open |
+| TP-5 | Functional benefic / malefic | Used but not defined. | Trikona lord (1, 5, 9) = benefic; else lord of 3/6/8/11 = malefic (Sun and Moon carry no 8th-lord blemish); else neutral. | `functional_nature` | Open |
+| TP-6 | Jyotirlinga (class 3) | Sign list; Leo has no planet; Scorpio "Trimbakeshwar (Ghrishneshwar) not sure"; Pisces Trimbakeshwar. Which lagna? | Read for the TP lagna sign; Scorpio = Grishneshwar (Trimbakeshwar is Pisces). | `JYOTIRLINGA` | Open |
+| TP-7 | "Highly afflicted house" | Not defined. | A house occupied or aspected by 2+ natural malefics and no natural benefic; month number = house number. | `afflicted_houses` | Open |
+| TP-8 | Hora lord "natural karak tatva" | Not listed in the notes. | Standard karakatva per planet (`KARAKA`). | `KARAKA` | Open |
+| TP-9 | Aspects / connections | "aspects, placements" | Parashari aspects (all 7th; Mars 4, 8; Jupiter 5, 9; Saturn 3, 10), conjunction; Rahu/Ketu conjunction only. | `aspects`, `connected_planets` | Open |
+| TP-10 | Vaar/hora lord score | Class 3 table: natural, functional (birth and TP), placement, aspected by natural benefic, soft/cruel. | +1 / -1 per item; verdict very good (3+), good (1-2), mixed (0), difficult (<0). | `_planet_eval` | Open |
+| TP-11 | Nakshatra ahead / behind | Same = Brahma, ahead = Vishnu, behind = Rudra. | Ahead/behind from the TP Moon's longitude minus the birth Moon's. | `nakshatra_trend` | Open |
+| TP-12 | Lagna lords "mutually aache baithe" | Not defined. | Birth lagna lord counted from the TP lagna lord: 6, 8, 12 and 2 = harder year; others good. | `lagna_lords` | Open |
+| TP-13 | Not yet built | Ashtakavarga birth vs TP, Tithi Ashtottari dasha, divisional charts, monthly hora lord, daily chart. | Listed in `not_included`. | — | Open |

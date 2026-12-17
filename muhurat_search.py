@@ -322,7 +322,7 @@ def search_muhurat(
         "phal_order": list(phal.ELEMENTS),
         "notes": [
             "options: every time of the range scored by the Session 8 phal weights "
-            "(tithi 1, vara 4, nakshatra 8, yoga 16, karana 32, Tara Bala 160, Chandra Bala 100, lagna 100); "
+            "(tithi 1, vara 4, nakshatra 8, yoga 16, karana 32, Tara Bala 160, Chandra Bala 100, lagna 160); "
             "best first; the user chooses",
             "results are sorted by score descending and exclude reject-verdict days",
             "score is weighted; each day also lists its best time windows",
